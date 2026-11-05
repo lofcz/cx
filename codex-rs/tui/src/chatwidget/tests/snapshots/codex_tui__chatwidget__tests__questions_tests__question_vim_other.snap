@@ -9,7 +9,7 @@ NORMAL
   › 2. alpha beta
        alpha gamma
                                                                         NORMAL
-  enter send   ⌃] skip   ⇧→ main prompt
+  enter send   ⌃] skip   ⌃⌥↓ main prompt
 
 SEARCH
   Which way?
@@ -19,4 +19,4 @@ SEARCH
        alpha gamma
        /gamma
                                                                         NORMAL
-  enter send   ⌃] skip   ⇧→ main prompt
+  enter send   ⌃] skip   ⌃⌥↓ main prompt
