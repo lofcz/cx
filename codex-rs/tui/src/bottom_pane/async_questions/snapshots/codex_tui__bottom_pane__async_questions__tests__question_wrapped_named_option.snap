@@ -11,4 +11,4 @@ expression: buffer_text(&buffer)
     2. Other
 
   enter send   ⌃] skip
-  ⇧→ main prompt
+  ⌃⌥↓ main prompt

@@ -12,4 +12,4 @@ expression: "crate::terminal_hyperlinks::strip_osc8(&buffer_text(&buffer))"
     2. Other
 
   enter send   ⌃] skip
-  ⇧→ prev question
+  ⌃⌥↓ prev question

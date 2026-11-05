@@ -21,7 +21,10 @@ async fn question_turn_end_never_merges_unsubmitted_text_with_the_main_draft() {
         chat.thread_id = Some(ThreadId::new());
         handle_turn_started(&mut chat, "turn");
         questions(&mut chat, "first", "Which style?");
-        chat.handle_key_event(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT));
+        chat.handle_key_event(KeyEvent::new(
+            KeyCode::Up,
+            KeyModifiers::CONTROL | KeyModifiers::ALT,
+        ));
         chat.bottom_pane.handle_paste("long answer ".repeat(200));
         assert!(chat.bottom_pane.question_editor().expanded);
         let elements = if draft.starts_with('$') {
@@ -48,12 +51,18 @@ async fn question_turn_end_keeps_collapsed_drafts_only_on_success() {
         chat.bottom_pane.set_disable_paste_burst(/*disabled*/ false);
         handle_turn_started(&mut chat, "turn");
         questions(&mut chat, "question", "Which way?");
-        chat.handle_key_event(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT));
+        chat.handle_key_event(KeyEvent::new(
+            KeyCode::Up,
+            KeyModifiers::CONTROL | KeyModifiers::ALT,
+        ));
         // Leave typing buffered, then collapse before completion.
         for ch in "answer".chars() {
             chat.handle_key_event(KeyEvent::from(KeyCode::Char(ch)));
         }
-        chat.handle_key_event(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT));
+        chat.handle_key_event(KeyEvent::new(
+            KeyCode::Down,
+            KeyModifiers::CONTROL | KeyModifiers::ALT,
+        ));
         for ch in "main".chars() {
             chat.handle_key_event(KeyEvent::from(KeyCode::Char(ch)));
         }
@@ -104,7 +113,10 @@ async fn question_turn_end_keeps_collapsed_drafts_only_on_success() {
         if status == AppServerTurnStatus::Completed {
             assert_eq!(chat.bottom_pane.composer_text(), "main");
             assert!(!chat.bottom_pane.question_editor().expanded);
-            chat.handle_key_event(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT));
+            chat.handle_key_event(KeyEvent::new(
+                KeyCode::Up,
+                KeyModifiers::CONTROL | KeyModifiers::ALT,
+            ));
             assert!(render_bottom_popup(&chat, /*width*/ 80).contains("answer"));
         } else {
             assert_main_draft_without_questions(&mut chat, "main");
@@ -131,9 +143,15 @@ async fn question_turn_end_interrupt_restores_only_queued_input_and_main_draft()
         chat.bottom_pane
             .set_composer_text("main draft".into(), Vec::new(), Vec::new());
         questions(&mut chat, "question", "Which way?");
-        chat.handle_key_event(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT));
+        chat.handle_key_event(KeyEvent::new(
+            KeyCode::Up,
+            KeyModifiers::CONTROL | KeyModifiers::ALT,
+        ));
         chat.bottom_pane.handle_paste("answer".into());
-        chat.handle_key_event(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT));
+        chat.handle_key_event(KeyEvent::new(
+            KeyCode::Down,
+            KeyModifiers::CONTROL | KeyModifiers::ALT,
+        ));
         let main_draft = match main_input {
             MainInput::HistoryAccept | MainInput::HistoryCancel => {
                 chat.bottom_pane.record_replayed_user_message_history(
@@ -235,7 +253,10 @@ async fn only_a_terminal_error_for_the_replayed_turn_retires_its_draft() {
             ReplayKind::ThreadSnapshot,
         );
         questions(&mut chat, "request", "Which way?");
-        chat.handle_key_event(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT));
+        chat.handle_key_event(KeyEvent::new(
+            KeyCode::Up,
+            KeyModifiers::CONTROL | KeyModifiers::ALT,
+        ));
         chat.handle_paste("North".into());
         let saved = chat.capture_questions();
         chat.bottom_pane.clear_pending_questions();
@@ -296,7 +317,10 @@ async fn older_completion_cannot_displace_an_active_or_completed_question_draft(
         ReplayKind::ThreadSnapshot,
     );
     questions(&mut chat, "request", "Which way?");
-    chat.handle_key_event(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT));
+    chat.handle_key_event(KeyEvent::new(
+        KeyCode::Up,
+        KeyModifiers::CONTROL | KeyModifiers::ALT,
+    ));
     chat.handle_paste("North".into());
     for turn in ["older", "current", "oldest"] {
         let saved = chat.capture_questions();
@@ -329,7 +353,10 @@ async fn delayed_live_failure_or_interruption_leaves_the_current_question_alone(
     chat.thread_id = Some(id);
     handle_turn_started(&mut chat, "current");
     questions(&mut chat, "request", "Which way?");
-    chat.handle_key_event(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT));
+    chat.handle_key_event(KeyEvent::new(
+        KeyCode::Up,
+        KeyModifiers::CONTROL | KeyModifiers::ALT,
+    ));
     chat.handle_paste("North".into());
     for status in [
         AppServerTurnStatus::Interrupted,
@@ -368,7 +395,10 @@ async fn replayed_idle_preserves_question_draft_until_completion() {
     handle_turn_started(&mut chat, "turn");
     questions(&mut chat, "request", "Which way?");
     questions(&mut chat, "untouched", "When?");
-    chat.handle_key_event(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT));
+    chat.handle_key_event(KeyEvent::new(
+        KeyCode::Up,
+        KeyModifiers::CONTROL | KeyModifiers::ALT,
+    ));
     chat.handle_paste("North".into());
     let saved = chat.capture_questions();
     let (mut chat, _events, mut replay_ops) = make_chatwidget_manual(/*model_override*/ None).await;
@@ -415,7 +445,7 @@ async fn completed_question_keeps_drafted_request_in_place_until_superseded() {
             options: None,
         }),
     );
-    let next = KeyEvent::new(KeyCode::Up, KeyModifiers::ALT);
+    let next = KeyEvent::new(KeyCode::Up, KeyModifiers::CONTROL | KeyModifiers::ALT);
     chat.handle_key_event(next);
     chat.handle_key_event(next);
     chat.handle_paste("North".into());
@@ -429,7 +459,10 @@ async fn completed_question_keeps_drafted_request_in_place_until_superseded() {
         panel.contains("2 of 2") && panel.contains("Anything else?"),
         "{panel}"
     );
-    chat.handle_key_event(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT));
+    chat.handle_key_event(KeyEvent::new(
+        KeyCode::Down,
+        KeyModifiers::CONTROL | KeyModifiers::ALT,
+    ));
     insta::assert_snapshot!(
         "draft_after_completion",
         render_bottom_popup(&chat, /*width*/ 80)
@@ -445,7 +478,10 @@ async fn question_completion_requires_redraw_before_next_becomes_send() {
     handle_turn_started(&mut chat, "turn");
     questions(&mut chat, "started", "When?");
     questions(&mut chat, "untouched", "Where?");
-    chat.handle_key_event(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT));
+    chat.handle_key_event(KeyEvent::new(
+        KeyCode::Up,
+        KeyModifiers::CONTROL | KeyModifiers::ALT,
+    ));
     chat.handle_paste("Tomorrow".into());
     assert!(render_bottom_popup(&chat, /*width*/ 80).contains("enter next"));
     handle_turn_completed(&mut chat, "turn", /*duration_ms*/ None);
@@ -465,7 +501,10 @@ async fn completed_question_still_submits_a_tagged_reply() {
     chat.thread_id = Some(ThreadId::new());
     handle_turn_started(&mut chat, "turn");
     questions(&mut chat, "request", "Which way?");
-    chat.handle_key_event(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT));
+    chat.handle_key_event(KeyEvent::new(
+        KeyCode::Up,
+        KeyModifiers::CONTROL | KeyModifiers::ALT,
+    ));
     chat.handle_key_event(KeyCode::Char('N').into());
     handle_turn_completed(&mut chat, "turn", /*duration_ms*/ None);
     assert_no_submit_op(&mut ops);

@@ -13,4 +13,4 @@ expression: buffer_text(&buffer)
        rows
 
   enter send   ⌃] skip
-  ⇧→ main prompt
+  ⌃⌥↓ main prompt
