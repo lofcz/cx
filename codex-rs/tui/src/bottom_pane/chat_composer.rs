@@ -1,5 +1,7 @@
 //! Numeric Vim prefixes stay in the textarea and keep counted operators in one undo transaction.
 //! Explicit paste and removing the shell prefix cancel bare counts before starting their edits.
+//! Shift+Arrow extends the editable selection across visual rows. Alt+Up/Down changes reasoning.
+//! Account usage stays in the bottom hint row and never adds a row above the draft.
 //! The chat composer is the bottom-pane text input state machine.
 //! Opening an editable Cloud mention query requests a background plugin catalog refresh.
 //! Rich registers retain original payloads across draft clears and composer replacement;
@@ -4890,7 +4892,9 @@ impl ChatComposer {
                 }
             }
         }
-        self.footer.warning_notice_area.set(painted_warning);
+        self.footer
+            .warning_notice_area
+            .set(painted_warning.filter(|_| options.usage_indicator.is_none()));
         if let Some((warning_area, line)) = warning_notice {
             line.render(warning_area, buf);
         }
