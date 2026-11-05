@@ -86,6 +86,10 @@ just test \
   --cargo-profile "$CARGO_PROFILE" \
   -p codex-tui --lib \
   -E '
+    test(cc_) |
+    test(keymap) |
+    test(empty_state_animation) |
+    test(usage_notice) |
     test(codext_) |
     test(resume_picker) |
     test(rate_limit_recovery) |
