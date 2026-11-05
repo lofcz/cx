@@ -565,6 +565,7 @@ impl ChatWidget {
         turn_id: Option<&str>,
         has_outstanding_input: bool,
     ) {
+        self.reset_overload_recovery();
         self.requeue_image_submission();
         // Finalize, log a gentle prompt, and clear running state.
         self.finalize_turn();
