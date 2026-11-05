@@ -1123,6 +1123,7 @@ impl App {
                 frame.buffer,
                 composer.filter(|_| welcome.is_none() && settings.effects.welcome),
                 MotionMode::from_animations_enabled(self.local_settings.tui.animations),
+                false,
             );
         // Revocable history belongs only to this frame, never to scrollback or exports.
         if let Some(reader) = reader {

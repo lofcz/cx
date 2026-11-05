@@ -84,6 +84,7 @@ pub(crate) struct ComposerRenderOptions<'a> {
     pub(crate) stream_interrupt_key: Option<ShortcutHint>,
     pub(crate) working_tip: Option<&'a crate::turn_tip::TurnTip>,
     pub(crate) warning_count: usize,
+    pub(crate) usage_indicator: Option<crate::bottom_pane::UsageIndicator>,
     pub(crate) textarea_right_reserve: u16,
     /// Part of the text reserve that must also stay outside the painted surface.
     pub(crate) surface_right_reserve: u16,

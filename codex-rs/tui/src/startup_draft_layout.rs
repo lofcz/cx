@@ -78,6 +78,7 @@ impl Renderable for OwnedStartupLayout<'_> {
                         buf,
                         composer,
                         self.pump.motion,
+                        true,
                     ));
                 None
             }
