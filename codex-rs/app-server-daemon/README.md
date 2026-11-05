@@ -87,7 +87,7 @@ running.
 For a new Linux or macOS machine:
 
 ```sh
-curl -fsSL https://github.com/yuguorui/codex-plus/releases/latest/download/install-fork.sh | sh
+curl -fsSL https://github.com/lofcz/codex-plus/releases/latest/download/install-fork.sh | sh
 $HOME/.codex/packages/standalone/current/bin/codex++ app-server daemon bootstrap --remote-control
 ```
 
