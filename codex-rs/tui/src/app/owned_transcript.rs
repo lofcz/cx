@@ -1177,6 +1177,7 @@ impl App {
                 frame.buffer,
                 composer.filter(|_| !connecting && welcome.is_none() && settings.effects.welcome),
                 MotionMode::from_animations_enabled(self.local_settings.tui.animations),
+                false,
             );
         if connecting && reader.is_none() && thread_view.transcript_cells.is_empty() && waiting {
             let (region, label) = TranscriptView::loading_label(transcript_area, "Loading…".into());

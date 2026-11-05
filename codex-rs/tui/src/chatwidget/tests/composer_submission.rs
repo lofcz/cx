@@ -3346,7 +3346,7 @@ async fn resumed_steers_reconcile_by_client_id_and_hold_unmatched_admissions() {
     assert_eq!(queued, ["same text", "next draft"]);
     assert!(chat.input_queue.has_unconfirmed_messages());
     chat.thread_params_mode = crate::ThreadParamsMode::Cloud;
-    let recall = KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT);
+    let recall = KeyEvent::new(KeyCode::Up, KeyModifiers::CONTROL | KeyModifiers::ALT);
     chat.input_queue.recovered_queue = false;
     chat.thread_stream_disconnected = true;
     chat.handle_key_event(recall);
@@ -3516,10 +3516,10 @@ async fn restore_thread_input_state_applies_running_state_policy() {
 
 #[tokio::test]
 async fn default_shortcuts_edit_most_recent_queued_message() {
-    for key in [
-        KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT),
-        KeyEvent::new(KeyCode::Up, KeyModifiers::ALT),
-    ] {
+    for key in [KeyEvent::new(
+        KeyCode::Up,
+        KeyModifiers::CONTROL | KeyModifiers::ALT,
+    )] {
         let (mut chat, _rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
         chat.bottom_pane.set_task_running(/*running*/ true);
         for message in ["first queued", "second queued"] {

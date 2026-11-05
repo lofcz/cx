@@ -26,7 +26,7 @@ fn blossom_dots_arrive_before_the_star_stops() {
     let free = Rect::new(/*x*/ 0, /*y*/ 4, screen.width, /*height*/ 21);
     let motion = crate::motion::MotionMode::Animated;
     let draft = Some(ComposerState::Draft);
-    blossom.render_first_screen(screen, free, &mut previous, draft, motion);
+    blossom.render_first_screen(screen, free, &mut previous, draft, motion, true);
     let origin = blossom.visible_stage().unwrap();
     assert_eq!(origin.bottom(), free.bottom());
     let sky = Rect::new(origin.x, origin.y + 3, origin.width, /*height*/ 15);
