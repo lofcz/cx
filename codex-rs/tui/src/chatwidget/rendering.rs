@@ -425,7 +425,13 @@ impl ChatWidget {
                     .keymap()
                     .primary_hint(KeymapContext::Chat, "interrupt_turn");
             }
-            options.warning_count = self.warning_display_state.count;
+            options.warning_count = 0;
+            options.usage_indicator = self.usage_notice_state.indicator(
+                self.clock_format,
+                self.input_queue.quota_exhausted
+                    || self.codex_rate_limit_reached_type.is_some()
+                    || self.codex_spend_control_reached == Some(true),
+            );
             options.textarea_right_reserve = right_reserve;
             if let Some(pet) = &self.ambient_pet
                 && pet.image_protocol() == Some(crate::pets::ImageProtocol::Sixel)
