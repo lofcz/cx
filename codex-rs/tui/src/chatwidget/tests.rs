@@ -236,6 +236,7 @@ mod backend_banners_tests;
 mod bedrock_catalog_tests;
 #[path = "tests/cloud_skill_tests.rs"]
 mod cloud_skill_tests;
+mod codext;
 #[path = "tests/collaboration_catalog_tests.rs"]
 mod collaboration_catalog_tests;
 #[path = "tests/compaction_tests.rs"]
