@@ -4,7 +4,7 @@ expression: "frames.join(\"\\n---\\n\").replace(crate::version::CODEX_CLI_VERSIO
 ---
 prefer_inline_screen=false, owned=true
 
-  >_ CC (v<VERSION>)
+  >_ CX (v<VERSION>)
      loading
 
 
@@ -22,7 +22,7 @@ prefer_inline_screen=false, owned=true
 ---
 prefer_inline_screen=true, owned=false
 
-  >_ CC (v<VERSION>)
+  >_ CX (v<VERSION>)
      loading
 
 
