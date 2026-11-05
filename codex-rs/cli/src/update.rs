@@ -51,28 +51,30 @@ pub(crate) enum UpdateOutcome {
 }
 
 pub(crate) async fn run(action: UpdateAction) -> Result<UpdateOutcome> {
-    match action {
-        UpdateAction::StandaloneWindows if cfg!(windows) => {}
-        UpdateAction::StandaloneUnix if !cfg!(windows) => {}
-        UpdateAction::StandaloneWindows | UpdateAction::StandaloneUnix => {
-            bail!("Codex++ update action does not match the current platform");
+    match (action, cfg!(windows)) {
+        (UpdateAction::StandaloneWindows, true) | (UpdateAction::StandaloneUnix, false) => {}
+        (UpdateAction::StandaloneWindows | UpdateAction::StandaloneUnix, _) => {
+            bail!("CC update action does not match the current platform");
         }
-        UpdateAction::NpmGlobalLatest
-        | UpdateAction::BunGlobalLatest
-        | UpdateAction::VitePlusGlobalLatest
-        | UpdateAction::PnpmGlobalLatest
-        | UpdateAction::BrewUpgrade => {
+        (
+            UpdateAction::NpmGlobalLatest
+            | UpdateAction::BunGlobalLatest
+            | UpdateAction::VitePlusGlobalLatest
+            | UpdateAction::PnpmGlobalLatest
+            | UpdateAction::BrewUpgrade,
+            _,
+        ) => {
             bail!(
-                "Codex++ is not distributed via package managers. Update it using the standalone fork installer: https://github.com/yuguorui/codex-plus/releases/latest"
+                "CC is not distributed via package managers. Update it using the standalone fork installer: https://github.com/lofcz/codex-plus/releases/latest"
             );
         }
-        UpdateAction::Daemon(_) => {
-            bail!("Codex++ daemon updates must be run through the daemon update command");
+        (UpdateAction::Daemon(_), _) => {
+            bail!("CC daemon updates must be run through the daemon update command");
         }
     }
 
     let Some(target) = standalone_target() else {
-        bail!("this Codex++ build target does not have a standalone release");
+        bail!("this CC build target does not have a standalone release");
     };
     let layout = install_layout(target)?;
     let http = RouteAwareClientPool::new_without_request_logging(
@@ -88,11 +90,11 @@ pub(crate) async fn run(action: UpdateAction) -> Result<UpdateOutcome> {
         && install::release_is_complete(&release_dir, target)?
     {
         install::activate_release(&layout, &release_dir)?;
-        println!("Codex++ {version} is already up to date.");
+        println!("CC {version} is already up to date.");
         return Ok(UpdateOutcome::AlreadyUpToDate);
     }
 
-    println!("Downloading Codex++ {version} for {target}...");
+    println!("Downloading CC {version} for {target}...");
     let checksums_url = release_download_url(&repository, &version, "codex-package_SHA256SUMS");
     let archive_url = release_download_url(&repository, &version, &asset);
     let checksum_manifest = fetch_checksum_manifest(&http, &checksums_url).await?;
@@ -133,11 +135,11 @@ pub(crate) async fn run(action: UpdateAction) -> Result<UpdateOutcome> {
     install::replace_release_directory(&staging_dir, &release_dir)?;
     install::activate_release(&layout, &release_dir)?;
     println!(
-        "Installed Codex++ {version} for {target} at {}",
+        "Installed CC {version} for {target} at {}",
         release_dir.display()
     );
     println!("Ensure {} is on your PATH.", layout.bin_dir.display());
-    println!("Restart any running Codex++ processes to use this version.");
+    println!("Restart any running CC processes to use this version.");
     Ok(UpdateOutcome::Installed)
 }
 
@@ -167,14 +169,14 @@ fn install_layout(target: &str) -> Result<InstallLayout> {
             #[cfg(not(windows))]
             {
                 let _ = target;
-                bail!("Codex++ standalone installation could not be detected");
+                bail!("CC standalone installation could not be detected");
             }
         };
     let Some(releases_dir) = release_dir.parent() else {
-        bail!("Codex++ standalone release directory has no parent");
+        bail!("CC standalone release directory has no parent");
     };
     let Some(standalone_root) = releases_dir.parent() else {
-        bail!("Codex++ standalone releases directory has no parent");
+        bail!("CC standalone releases directory has no parent");
     };
     let bin_dir = std::env::var_os("CODEX_INSTALL_DIR").map_or_else(default_bin_dir, PathBuf::from);
     let bin_name = std::env::var("CODEX_BIN_NAME").unwrap_or_else(|_| "codex++".to_string());
@@ -188,8 +190,8 @@ fn install_layout(target: &str) -> Result<InstallLayout> {
 
 #[cfg(windows)]
 fn windows_release_dir(target: &str) -> Result<PathBuf> {
-    let codex_home = codex_core::config::find_codex_home()
-        .context("failed to locate the Codex++ home directory")?;
+    let codex_home =
+        codex_core::config::find_codex_home().context("failed to locate the CC home directory")?;
     let standalone_root = codex_home.join("packages/standalone");
     let releases_dir = standalone_root.join("releases");
     let current_release =
@@ -212,7 +214,7 @@ fn windows_release_dir(target: &str) -> Result<PathBuf> {
         .find(|candidate| install::validate_release(candidate, target).is_ok())
         .with_context(|| {
             format!(
-                "Codex++ standalone installation could not be detected under {}",
+                "CC standalone installation could not be detected under {}",
                 releases_dir.display()
             )
         })
@@ -275,17 +277,17 @@ async fn latest_release_version(http: &RouteAwareClientPool, url: &str) -> Resul
         .timeout(METADATA_TIMEOUT)
         .send()
         .await
-        .context("failed to request the latest Codex++ release")?
+        .context("failed to request the latest CC release")?
         .error_for_status()
-        .context("failed to resolve the latest Codex++ release")?;
+        .context("failed to resolve the latest CC release")?;
     let release: GitHubRelease = response
         .json()
         .await
-        .context("failed to decode the latest Codex++ release")?;
+        .context("failed to decode the latest CC release")?;
     let version = release
         .tag_name
         .strip_prefix("rust-v")
-        .context("latest Codex++ release tag is not a fork release tag")?;
+        .context("latest CC release tag is not a fork release tag")?;
     Ok(version.to_string())
 }
 
