@@ -3437,8 +3437,10 @@ async fn cloud_resume_picker_case(prefix: Option<&'static str>) -> Result<()> {
     tokio::time::resume();
     resume_pending.await?;
     assert!(app.chat_widget.thread_stream_disconnected);
-    app.chat_widget
-        .handle_key_event(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT));
+    app.chat_widget.handle_key_event(KeyEvent::new(
+        KeyCode::Up,
+        KeyModifiers::CONTROL | KeyModifiers::ALT,
+    ));
     for text in ["west", "small"] {
         app.chat_widget.handle_paste(text.into());
         app.chat_widget.handle_key_event(KeyCode::Enter.into());
@@ -3574,8 +3576,10 @@ async fn cloud_resume_picker_case(prefix: Option<&'static str>) -> Result<()> {
     let highlighted = if prefix.is_some() {
         for _ in 0..2 {
             app.chat_widget.apply_external_edit(String::new());
-            app.chat_widget
-                .handle_key_event(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT));
+            app.chat_widget.handle_key_event(KeyEvent::new(
+                KeyCode::Up,
+                KeyModifiers::CONTROL | KeyModifiers::ALT,
+            ));
         }
         assert!(app.chat_widget.queued_user_message_texts().is_empty());
         app.chat_widget.queue_user_message_with_options(
