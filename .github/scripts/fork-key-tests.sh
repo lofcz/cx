@@ -101,6 +101,8 @@ just rust_min_stack="$MIN_STACK" test \
     test(startup_draft) |
     test(usage_notice) |
     test(codext_) |
+    test(server_overloaded) |
+    test(failed_turn_completion_preserves_queued_review_start) |
     test(resume_picker) |
     test(rate_limit_recovery) |
     test(side_model) |
