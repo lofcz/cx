@@ -175,7 +175,7 @@ fn empty_tui_table_uses_config_defaults() {
         tui,
         Tui {
             status_header: false,
-            server_overloaded_resume: false,
+            server_overloaded_resume: true,
             notification_settings: TuiNotificationSettings {
                 notifications: Notifications::Enabled(true),
                 method: NotificationMethod::Auto,
