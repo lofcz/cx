@@ -33,6 +33,9 @@ just test \
   -p codex-guardian-context \
   -p codex-guardian-reviewer
 
+# CX stores binaries separately from shared authentication and session files.
+just test -p codex-install-context
+
 # The app-server protocol and daemon package layout changed in this fork.
 just test --cargo-profile "$CARGO_PROFILE" -p codex-app-server-protocol -p codex-app-server-daemon
 
@@ -118,6 +121,8 @@ just test \
     test(cc_) |
     test(keymap) |
     test(empty_state_animation) |
+    test(fresh_sparkle_tests) |
+    test(startup_draft) |
     test(usage_notice) |
     test(codext_) |
     test(resume_picker) |
