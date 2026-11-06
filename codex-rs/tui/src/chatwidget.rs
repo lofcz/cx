@@ -429,6 +429,7 @@ use self::turn_lifecycle::SteerHint;
 use self::turn_lifecycle::TurnLifecycleState;
 mod usage;
 mod user_messages;
+mod workflow_manager;
 mod workflows;
 mod working_directory;
 pub(crate) use self::user_messages::MentionProjection;

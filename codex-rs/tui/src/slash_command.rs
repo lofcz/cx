@@ -46,6 +46,7 @@ pub enum SlashCommand {
     Goal,
     Agents,
     Dot,
+    Workflow,
     Workflows,
     Agent,
     Side,
@@ -149,6 +150,7 @@ impl SlashCommand {
             SlashCommand::Goal => "set or view the goal for a long-running task",
             SlashCommand::Dot => "open your Dot conversation",
             SlashCommand::Agents => "open the agent command center",
+            SlashCommand::Workflow => "create, edit, delete, or run workflows",
             SlashCommand::Workflows => "view and control dynamic workflow runs",
             SlashCommand::Agent | SlashCommand::MultiAgents => "switch the active agent thread",
             SlashCommand::Side | SlashCommand::Btw => {
@@ -182,7 +184,8 @@ impl SlashCommand {
     pub fn supports_inline_args(self) -> bool {
         matches!(
             self,
-            SlashCommand::Review
+            SlashCommand::Workflow
+                | SlashCommand::Review
                 | SlashCommand::Model
                 | SlashCommand::Permissions
                 | SlashCommand::Title
@@ -325,6 +328,7 @@ impl SlashCommand {
             | SlashCommand::App
             | SlashCommand::Goal
             | SlashCommand::Voice
+            | SlashCommand::Workflow
             | SlashCommand::Workflows
             | SlashCommand::Mcp
             | SlashCommand::Apps
