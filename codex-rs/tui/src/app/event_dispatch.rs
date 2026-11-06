@@ -1025,6 +1025,11 @@ impl App {
             AppEvent::FetchHooksList { target } => {
                 self.fetch_hooks_list(app_server, target);
             }
+            AppEvent::SubmitWorkflowRequest { thread_id, request, context } => {
+                if thread_id.is_none() || thread_id == self.chat_widget.thread_id() {
+                    self.chat_widget.submit_workflow_request(request, context);
+                }
+            }
             AppEvent::OpenWorkflowDetail { run_id } => {
                 self.chat_widget.open_workflow_detail(&run_id);
             }
@@ -2608,6 +2613,9 @@ impl App {
             | AppEvent::SyntaxThemeSelected { .. }
             | AppEvent::KeymapCaptured { .. }
             | AppEvent::KeymapCleared { .. }
+            | AppEvent::OpenWorkflowManager { .. }
+            | AppEvent::ReadWorkflowDefinition { .. }
+            | AppEvent::DeleteWorkflowDefinition { .. }
             | AppEvent::OpenWorkflows
             | AppEvent::StopWorkflow { .. }
             | AppEvent::SkipWorkflowAgent { .. }
