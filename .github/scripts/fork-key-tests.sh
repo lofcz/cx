@@ -9,16 +9,20 @@ cd "$ROOT/codex-rs"
 # across cargo check and nextest.
 CARGO_PROFILE="${CODEX_FORK_CARGO_PROFILE:-dev-small}"
 
+# Upstream's resume-picker transcript test already needs nearly all of the 8 MiB
+# test-thread stack. CX's added config fields tip it over, so give fork tests headroom.
+MIN_STACK="${RUST_MIN_STACK:-16777216}"
+
 cargo fmt --check
 # Exclude codex-voice-host (untouched by this fork; requires GStreamer >= 1.28 on Linux).
 cargo check --locked --profile "$CARGO_PROFILE" --workspace --exclude codex-voice-host --lib --bins
 
 # Workflow is a large fork-only surface, so run both crates' complete test suites.
-just test --cargo-profile "$CARGO_PROFILE" -p codex-workflow -p codex-workflow-extension
+just rust_min_stack="$MIN_STACK" test --cargo-profile "$CARGO_PROFILE" -p codex-workflow -p codex-workflow-extension
 
 # Fork-only provider and protocol surfaces. These crates are small enough to
 # run completely instead of maintaining a fragile list of individual tests.
-just test \
+just rust_min_stack="$MIN_STACK" test \
   --cargo-profile "$CARGO_PROFILE" \
   -p codex-api \
   -p codex-protocol \
@@ -30,32 +34,33 @@ just test \
   -p codex-tools
 
 # CX stores binaries separately from shared authentication and session files.
-just test -p codex-install-context
+just rust_min_stack="$MIN_STACK" test --cargo-profile "$CARGO_PROFILE" -p codex-install-context
 
 # The app-server protocol and daemon package layout changed in this fork.
-just test --cargo-profile "$CARGO_PROFILE" -p codex-app-server-protocol -p codex-app-server-daemon
+just rust_min_stack="$MIN_STACK" test --cargo-profile "$CARGO_PROFILE" -p codex-app-server-protocol -p codex-app-server-daemon
 
 # Keep app-server workflow/transport coverage at the lib level; integration
 # tests that spawn the binary are covered by their dedicated CI suites.
-just test --cargo-profile "$CARGO_PROFILE" -p codex-app-server --lib \
+just rust_min_stack="$MIN_STACK" test --cargo-profile "$CARGO_PROFILE" -p codex-app-server --lib \
   -E 'test(workflow_events) | test(transport)'
 
 # Keep the legacy wire/updater/UI spot checks that are not covered above.
 # Split heavy crates and narrow to the exact test targets so Cargo does not
 # compile unused integration binaries (e.g. 30+ codex-cli integration tests) or
 # link multiple huge test binaries concurrently.
-just test \
+just rust_min_stack="$MIN_STACK" test \
   --cargo-profile "$CARGO_PROFILE" \
   -p codex-cli --bin codex \
   -E 'test(update::tests) | test(workflow_cmd::tests)'
 
-just test \
+just rust_min_stack="$MIN_STACK" test \
   --cargo-profile "$CARGO_PROFILE" \
   -p codex-core --lib \
   -E '
     test(config_schema_matches_fixture) |
     test(exec_command_enforces_bash_command_clamp_before_execution) |
     test(exec_command_clamp_forces_a_non_login_default_shell) |
+    test(cx_overload_recovery_defaults_and_cli_overrides) |
     test(fresh_workflow_subagent_persists_ownership_edge_and_close_status) |
     test(responses_request_carries_model_extra_body) |
     test(responses_request_uses_function_exec_when_provider_rejects_custom_exec) |
@@ -73,7 +78,7 @@ just test \
     test(cancel_pending_user_inputs_removes_steers_without_history_events)
   '
 
-just test \
+just rust_min_stack="$MIN_STACK" test \
   --cargo-profile "$CARGO_PROFILE" \
   -p codex-core --test all \
   -E '
@@ -85,7 +90,7 @@ just test \
     test(claude_file_tools_require_read_track_edits_and_reject_external_changes)
   '
 
-just test \
+just rust_min_stack="$MIN_STACK" test \
   --cargo-profile "$CARGO_PROFILE" \
   -p codex-tui --lib \
   -E '
