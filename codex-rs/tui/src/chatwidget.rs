@@ -430,6 +430,7 @@ use self::turn_lifecycle::TurnLifecycleState;
 pub(crate) use turn_runtime::is_bio_policy_error;
 mod usage;
 mod user_messages;
+mod workflow_manager;
 mod workflows;
 mod working_directory;
 pub(crate) use self::user_messages::MentionProjection;
