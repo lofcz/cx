@@ -429,7 +429,7 @@ async fn first_startup_frame_caps_the_draft_without_resizing_the_viewport() -> a
             let mut pump = quiet_startup_test_pump();
             pump.motion = crate::motion::MotionMode::Reduced;
             pump.max_conversation_width = Some(80);
-            for (text, line) in [("", "Ask Codex"), (&draft, "› draft")] {
+            for (text, line) in [("", "Ask CX"), (&draft, "› draft")] {
                 pump.bottom_pane.insert_str(text);
                 pump.show(&mut tui)?;
 
