@@ -174,6 +174,8 @@ fn empty_tui_table_uses_config_defaults() {
     assert_eq!(
         tui,
         Tui {
+            status_header: false,
+            server_overloaded_resume: false,
             notification_settings: TuiNotificationSettings {
                 notifications: Notifications::Enabled(true),
                 method: NotificationMethod::Auto,
