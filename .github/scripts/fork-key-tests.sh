@@ -123,6 +123,8 @@ just rust_min_stack="$MIN_STACK" test \
   --cargo-profile "$CARGO_PROFILE" \
   -p codex-tui --lib \
   -E '
+    test(workflow) |
+    test(slash_command::tests) |
     test(cc_) |
     test(keymap) |
     test(empty_state_animation) |
