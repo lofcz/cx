@@ -2066,6 +2066,9 @@ impl App {
                     tui.frame_requester().schedule_frame();
                 }
             }
+            AppEvent::SubagentStopFinished { root, thread_id, request_id, result } => {
+                self.finish_subagent_stop(root, thread_id, request_id, result);
+            }
             AppEvent::SavedChatReleased { target, request } => {
                 self.finish_saved_release(target, request);
             }
@@ -2528,6 +2531,7 @@ impl App {
             | AppEvent::StopAgentsOverviewThread { .. }
             | AppEvent::OpenAgentPicker
             | AppEvent::ReplayAgentApprovals(..)
+            | AppEvent::StopSubagent(..)
             | AppEvent::AgentPickerThreadsLoaded { .. }
             | AppEvent::SelectAgentThread(..)
             | AppEvent::StartSide { .. }
