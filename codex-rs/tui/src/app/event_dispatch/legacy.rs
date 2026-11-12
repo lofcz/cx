@@ -2060,6 +2060,9 @@ impl App {
                 self.stop_agents_overview_thread(app_server, thread_id)
                     .await;
             }
+            AppEvent::StopSubagent(thread_id) => {
+                self.stop_subagent(app_server, thread_id).await;
+            }
             AppEvent::OpenAgentPicker => {
                 self.open_agent_picker(app_server).await;
             }
