@@ -70,7 +70,6 @@ use crate::model_catalog::ModelCatalog;
 use crate::model_migration::ModelMigrationOutcome;
 use crate::model_migration::migration_copy_for_models;
 use crate::model_migration::run_model_migration_prompt;
-use crate::multi_agents::agent_picker_status_dot_spans;
 use crate::multi_agents::format_agent_picker_item_name;
 use crate::multi_agents::next_agent_shortcut_matches;
 use crate::multi_agents::previous_agent_shortcut_matches;
@@ -211,6 +210,7 @@ mod agents_overview_preload;
 mod agents_overview_threads;
 mod agents_overview_usage;
 mod agents_overview_view;
+mod subagents;
 pub(crate) use agents_overview::AGENTS_OVERVIEW_VIEW_ID;
 mod activity_groups;
 mod app_server_event_targets;
@@ -1392,6 +1392,12 @@ impl App {
         // Route against the last presented frame, before transcript input can redraw it.
         if matches!(event, TuiEvent::Key(_) | TuiEvent::Mouse(_))
             && self.try_model_welcome(tui, app_server, &event).await
+        {
+            return Ok(AppRunControl::Continue);
+        }
+        if self.overlay.is_none()
+            && let TuiEvent::Mouse(mouse) = &event
+            && self.chat_widget.handle_subagents_mouse(*mouse)
         {
             return Ok(AppRunControl::Continue);
         }
