@@ -4,9 +4,12 @@ expression: "format!(\"{composer}\\n\\n{exit}\")"
 ---
 › Viewing sub-agent — direct input is disabled
 
-  GPT-6.2-Sol default · /tmp/project · child-1 [worker]
-  ← for agents · ? for shortcuts
+  GPT-6.2-Sol default · /tmp/project · child-1 [worker] · ← for agents
+ 2 subagents · 0 running · F6 manage                                [⇧F6 hide]
+ ○ Main [default]              idle
+ ● child-1 [worker]            idle  Saved work from child-1
+ ○ child-0 [worker]            idle  Saved work from child-0
 
 To continue this session, run:
-  codex resume ROOT_ID
-Or run codex resume --all and select Review changes.
+  cx resume ROOT_ID
+Or run cx resume --all and select Review changes.
