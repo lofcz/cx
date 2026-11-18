@@ -76,6 +76,7 @@ mod palette_source;
 #[cfg(all(test, windows))]
 #[path = "tui/windows_console_tests.rs"]
 mod windows_console_tests;
+pub(crate) use link_pointer::LinkTooltip;
 pub(crate) use link_pointer::PointerShape;
 #[cfg(test)]
 #[path = "tui/inline_image_history_tests.rs"]
