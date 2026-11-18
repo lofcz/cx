@@ -2504,6 +2504,7 @@ impl App {
             | AppEvent::SelectSessionModel { .. }
             | AppEvent::SaveQuickDial { .. }
             | AppEvent::OpenRealtimeSettings
+            | AppEvent::SaveDictationModel(..)
             | AppEvent::PersistRealtimeDevice { .. }
             | AppEvent::PersistRealtimeInputChannel { .. }
             | AppEvent::PersistServiceTierSelection { .. }
