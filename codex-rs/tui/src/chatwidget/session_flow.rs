@@ -193,6 +193,7 @@ impl ChatWidget {
             if previous_thread_id.is_some() {
                 self.dismiss_getting_started();
             }
+            self.dictation = None;
             let refresh_provider = (previous_thread_id.is_some()
                 || cwd_changed
                 || provider_changed
