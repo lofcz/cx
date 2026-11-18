@@ -135,6 +135,11 @@ impl App {
             }
             input.event = TuiEvent::Key(key);
         }
+        if let TuiEvent::Mouse(mouse) = &input.event
+            && self.handle_link_gesture(tui, *mouse)
+        {
+            return Ok(AppRunControl::Continue);
+        }
         if !input.composer_paste
             && Box::pin(self.handle_sidebar_input(tui, app_server, &input.event)).await
         {
