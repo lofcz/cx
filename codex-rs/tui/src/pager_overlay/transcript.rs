@@ -54,6 +54,16 @@ impl Overlay {
 }
 
 impl TranscriptOverlay {
+    pub(crate) fn pointer_destination(
+        &self,
+        mouse: crossterm::event::MouseEvent,
+    ) -> Option<crate::terminal_hyperlinks::ReaderLink> {
+        if self.view.is_select_mode() {
+            return None;
+        }
+        self.view.pointer_destination(mouse.column, mouse.row)
+    }
+
     pub(crate) fn bookmark(&mut self) -> TranscriptBookmark {
         self.view.bookmark(&self.cells)
     }
@@ -203,16 +213,21 @@ impl TranscriptOverlay {
         if let Some(cursor) = self.cursor {
             frame.set_cursor_position(cursor);
         }
+
         let loading = self.view.is_loading_history() && self.motion == MotionMode::Animated;
         (scanning || loading).then_some(crate::tui::TARGET_FRAME_INTERVAL)
     }
 
     pub(crate) fn draw(&mut self, tui: &mut tui::Tui) -> Result<()> {
         self.dot_panel = DotPanel::default();
+        let tooltip = tui.link_hover.tooltip.clone();
         let mut delay = None;
         tui.draw(u16::MAX, |frame| {
             delay = self.paint(frame, frame.area());
             frame.image_placements.extend(self.view.image_placements());
+            if let Some(tooltip) = &tooltip {
+                tooltip.paint(frame);
+            }
         })?;
         if let Some(delay) = delay {
             tui.frame_requester().schedule_frame_in(delay);
