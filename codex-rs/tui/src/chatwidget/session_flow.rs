@@ -182,6 +182,7 @@ impl ChatWidget {
             if previous_thread_id.is_some() {
                 self.dismiss_getting_started();
             }
+            self.dictation = None;
             if self.model_popup_request_id.is_none()
                 && (previous_thread_id.is_some()
                     || cwd_changed
