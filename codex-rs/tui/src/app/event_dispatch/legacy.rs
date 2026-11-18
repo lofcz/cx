@@ -1743,6 +1743,7 @@ impl App {
                     self.chat_widget.open_realtime_settings();
                 }
             }
+            AppEvent::SaveDictationModel(model) => self.save_dictation_model(model).await,
             AppEvent::PersistRealtimeDevice { kind, name } => {
                 self.persist_realtime_device(kind, name).await;
             }
