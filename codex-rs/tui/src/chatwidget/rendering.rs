@@ -463,7 +463,13 @@ impl ChatWidget {
         &'a self,
         mut options: crate::bottom_pane::ComposerRenderOptions<'a>,
     ) -> RenderableItem<'a> {
-        if self.fork_in_progress
+        if let Some(dictation) = &self.dictation
+            && self.no_modal_or_popup_active()
+        {
+            RenderableItem::Owned(Box::new(
+                dictation.panel(self.local_settings.tui.animations),
+            ))
+        } else if self.fork_in_progress
             && (self.thread_params_mode != crate::ThreadParamsMode::Cloud
                 || self.is_read_only_view())
         {
