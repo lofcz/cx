@@ -61,7 +61,6 @@ pub(crate) struct CommandPopupFlags {
     pub(crate) goal_command_enabled: bool,
     pub(crate) pets_command_enabled: bool,
     pub(crate) workflow_command_enabled: bool,
-    pub(crate) voice_command_enabled: bool,
     pub(crate) worktrees_enabled: bool,
     pub(crate) windows_degraded_sandbox_active: bool,
     pub(crate) side_conversation_active: bool,
@@ -79,7 +78,6 @@ impl From<CommandPopupFlags> for BuiltinCommandFlags {
             goal_command_enabled: value.goal_command_enabled,
             pets_command_enabled: value.pets_command_enabled,
             workflow_command_enabled: value.workflow_command_enabled,
-            voice_command_enabled: value.voice_command_enabled,
             worktrees_enabled: value.worktrees_enabled,
             allow_elevate_sandbox: value.windows_degraded_sandbox_active,
             side_conversation_active: value.side_conversation_active,
@@ -576,13 +574,7 @@ mod tests {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     #[test]
     fn voice_command_popup_snapshot() {
-        let mut popup = CommandPopup::new(
-            CommandPopupFlags {
-                voice_command_enabled: true,
-                ..CommandPopupFlags::default()
-            },
-            Vec::new(),
-        );
+        let mut popup = CommandPopup::new(CommandPopupFlags::default(), Vec::new());
         popup.on_composer_text_change("/voice".to_string());
 
         let width = 72;
@@ -734,7 +726,6 @@ mod tests {
                 goal_command_enabled: false,
                 pets_command_enabled: false,
                 workflow_command_enabled: false,
-                voice_command_enabled: false,
                 worktrees_enabled: true,
                 windows_degraded_sandbox_active: false,
                 side_conversation_active: false,
