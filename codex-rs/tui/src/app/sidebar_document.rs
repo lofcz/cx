@@ -125,7 +125,6 @@ pub(super) struct DocumentRenderOptions<'a> {
     pub(super) resize_hint: Option<&'a str>,
     pub(super) hint_focus: HintFocus,
     pub(super) image_protocol: Option<ImageProtocol>,
-    pub(super) cell_size: Option<(u32, u32)>,
 }
 
 const MAX_MODEL_DOCUMENTS: usize = 8;
@@ -449,7 +448,6 @@ impl Document {
             hint_focus,
             resize_preview,
             image_protocol,
-            cell_size,
         } = options;
         self.path_actions.begin_frame(frames);
         let buf = &mut *frame.buffer;
@@ -502,10 +500,19 @@ impl Document {
                 )
             };
             let (base, max_rows) = match &self.state {
-                State::Image(_) => (
-                    vec![close(), Hint::Key("←/→".into(), "tabs".into())],
-                    body.height.saturating_sub(1).min(footer_limit),
-                ),
+                State::Image(_) => {
+                    let mut hints = Vec::new();
+                    if image_protocol.is_some() {
+                        hints.extend([
+                            Hint::key("Wheel", "zoom"),
+                            Hint::key("Drag", "pan"),
+                            Hint::key("0", "fit"),
+                            Hint::key("1", "1:1"),
+                        ]);
+                    }
+                    hints.extend([close(), Hint::key("←/→", "tabs")]);
+                    (hints, body.height.saturating_sub(1).min(footer_limit))
+                }
                 State::Failed { error, .. } => {
                     let count = open_error::lines(&self.path, error, body.width).len();
                     let close = (count + 2 < usize::from(body.height)).then(close);
@@ -545,7 +552,8 @@ impl Document {
                     body,
                     buf,
                     image_protocol,
-                    cell_size,
+                    motion,
+                    frames,
                     |area, buf| image_actions::paint(area, buf, actions),
                 ));
             }
@@ -1044,6 +1052,30 @@ impl App {
         Some(request)
     }
 
+    /// A pan that starts on the image owns motion and release even over another pane or tab.
+    pub(super) fn continue_image_drag(&mut self, mouse: crossterm::event::MouseEvent) -> bool {
+        if !matches!(
+            mouse.kind,
+            MouseEventKind::Drag(MouseButton::Left) | MouseEventKind::Up(MouseButton::Left)
+        ) {
+            return false;
+        }
+        let Some(pane) = self.threads.sidebars.get_mut(&self.sidebar_parent()) else {
+            return false;
+        };
+        let Some(SidebarContent::Document(id)) = pane.visible_content() else {
+            return false;
+        };
+        let Some(Document {
+            state: State::Image(image),
+            ..
+        }) = pane.documents.get_mut(&id)
+        else {
+            return false;
+        };
+        image.mouse(mouse)
+    }
+
     pub(super) async fn handle_document_input(
         &mut self,
         tui: &mut tui::Tui,
@@ -1134,7 +1166,10 @@ impl App {
                     self.handle_file_action(tui, server, action);
                     return true;
                 }
-                if let State::Ready {
+                if let State::Image(image) = &mut doc.state {
+                    image.key(*key);
+                    None
+                } else if let State::Ready {
                     view,
                     cells,
                     target,
@@ -1249,6 +1284,9 @@ impl App {
                     if let (Some(panel), Some(action)) = (panel, action) {
                         doc.path_actions.scroll_path(panel, &doc.path, action);
                     }
+                    None
+                } else if let State::Image(image) = &mut doc.state {
+                    image.mouse(*mouse);
                     None
                 } else if let State::Ready { view, cells, .. } = &mut doc.state {
                     doc.link = None;
