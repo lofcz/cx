@@ -202,7 +202,8 @@ impl PreparedImage {
             return Some(Arc::clone(image));
         }
         let (width, height) = self.content_size;
-        let pixels = image::imageops::crop_imm(image.pixels.as_ref(), 0, 0, width, height).to_image();
+        let pixels =
+            image::imageops::crop_imm(image.pixels.as_ref(), 0, 0, width, height).to_image();
         let preview = Preview {
             image: DynamicImage::ImageRgba8(pixels),
             size: self.source_size,

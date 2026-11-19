@@ -63,7 +63,7 @@ impl super::thread_views::ThreadView {
 }
 
 impl App {
-    fn set_test_displayed_thread(&mut self, thread_id: ThreadId) {
+    pub(super) fn set_test_displayed_thread(&mut self, thread_id: ThreadId) {
         if self.active_thread_id().is_none() {
             self.bind_thread_view(Some(thread_id));
             self.thread_views.detach();

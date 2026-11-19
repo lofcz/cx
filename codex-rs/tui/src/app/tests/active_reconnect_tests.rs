@@ -360,6 +360,7 @@ async fn reconnect_restores_history_permissions_and_resumes_unsent_input() -> Re
         // Leave the completion on the old receiver. The same backend ID survives reconnect.
         let preview = app
             .open_document_tab(
+                &tui,
                 &session,
                 id,
                 codex_app_server_client::AppServerPath::from_app_server("plan.md"),

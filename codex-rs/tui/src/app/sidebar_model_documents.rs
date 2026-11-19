@@ -41,6 +41,7 @@ impl App {
         // Another request may be ready even when this one doesn't start a read.
         tui.frame_requester().schedule_frame();
         let id = self.open_document_tab(
+            tui,
             server,
             source,
             document.original_path,
