@@ -54,23 +54,32 @@ fn split_progressive_preview_requires_intact_scans_and_enough_memory() {
     assert!(decode(&bytes, required).is_none());
 }
 
-#[test]
-fn sidebar_sends_pixels_directly_even_on_file_based_terminals() {
+#[tokio::test]
+async fn sidebar_sends_pixels_directly_even_on_file_based_terminals() {
     let mut bytes = Vec::new();
     JpegEncoder::new(&mut bytes)
         .encode_image(&RgbImage::new(16, 16))
         .unwrap();
     let mut preview = SidebarImage::decode(&bytes).unwrap();
     let area = Rect::new(0, 0, 24, 8);
+    let frames = crate::tui::FrameRequester::test_dummy();
     for protocol in [ImageProtocol::KittyLocalFile, ImageProtocol::Kitty] {
-        let placement = preview
-            .paint(
-                area,
-                &mut Buffer::empty(area),
-                Some(protocol),
-                Some((8, 16)),
-            )
-            .unwrap();
+        let placement = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                if let Some(placement) = preview.paint(
+                    area,
+                    &mut Buffer::empty(area),
+                    Some(protocol),
+                    crate::motion::MotionMode::Reduced,
+                    &frames,
+                ) {
+                    break placement;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("sidebar render");
         let mut output = Vec::new();
         let file = placement
             .image
@@ -78,6 +87,7 @@ fn sidebar_sends_pixels_directly_even_on_file_based_terminals() {
                 &mut output,
                 placement.area,
                 placement.first_row,
+                placement.crop,
                 KittyPlacement::Cursor(1),
             )
             .unwrap();

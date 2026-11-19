@@ -268,6 +268,7 @@ impl App {
         let tx = &self.app_event_tx;
         if copy {
             tx.send(AppEvent::CopySelection {
+                feedback: None,
                 text: destination.text().into(),
                 label: "link destination".into(),
                 format: crate::clipboard_copy::CopyFormat::PlainText,
