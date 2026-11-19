@@ -2476,6 +2476,24 @@ async fn fullscreen_composer_scrolls_without_moving_caret_or_transcript() -> Res
     Ok(())
 }
 
+async fn render_composer_thumbnails(
+    app: &mut App,
+    tui: &mut tui::Tui,
+    size: Size,
+    ready: impl Fn(&[crate::transcript_image::ImagePlacement]) -> bool,
+) -> Result<()> {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            app.render_chat_widget_frame(tui, size)?;
+            if ready(&tui.retained_images) {
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await?
+}
+
 #[tokio::test]
 async fn composer_thumbnails_follow_draft_deletion_and_resize() -> Result<()> {
     use crate::custom_terminal::test_support::last_rendered_buffer;
@@ -2598,6 +2616,103 @@ async fn composer_thumbnails_follow_draft_deletion_and_resize() -> Result<()> {
                 buffer_text(last_rendered_buffer(&tui.terminal)).contains("[Image #1][Image #2]")
             );
         }
+        tui.set_owned_screen(/*owned*/ false)?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn composer_thumbnail_cache_reuses_prepared_tiles_across_backdrops_and_widths() -> Result<()>
+{
+    use crate::custom_terminal::test_support::last_rendered_buffer;
+    use crate::pets::ImageProtocol;
+    use crate::pets::PetImageSupport;
+
+    let dir = tempfile::tempdir()?;
+    let banner = dir.path().join("banner.png");
+    let portrait = dir.path().join("portrait.png");
+    let red = image::Rgba([255, 0, 0, 255]);
+    image::RgbaImage::from_pixel(/*width*/ 400, /*height*/ 1, red).save(&banner)?;
+    for owned in [false, true] {
+        image::RgbaImage::new(/*width*/ 4, /*height*/ 400).save(&portrait)?;
+        let mut app = crate::app::test_support::make_test_app().await;
+        let mut tui = crate::tui::test_support::make_test_tui()?;
+        tui.set_owned_screen(owned)?;
+        app.chat_widget
+            .set_pet_image_support_for_tests(PetImageSupport::Supported(ImageProtocol::Kitty));
+        app.chat_widget
+            .attach_images([portrait.clone()], ClipboardPasteContext::Composer);
+        app.chat_widget.handle_key_event(KeyCode::Home.into());
+        app.chat_widget
+            .attach_images([banner.clone()], ClipboardPasteContext::Composer);
+        app.chat_widget.handle_key_event(KeyCode::End.into());
+        app.chat_widget
+            .attach_images([banner.clone()], ClipboardPasteContext::Composer);
+
+        let narrow = Size::new(/*width*/ 20, /*height*/ 24);
+        render_composer_thumbnails(&mut app, &mut tui, narrow, |tiles| tiles.len() == 2).await?;
+
+        let wide = Size::new(/*width*/ 60, /*height*/ 24);
+        app.render_chat_widget_frame(&mut tui, wide)?;
+        assert_eq!(tui.retained_images.len(), 3);
+        let portrait_image = tui.retained_images[1].image.clone();
+        // Dialog backdrops and other offscreen buffers may be rendered without ever
+        // presenting their image registrations to the terminal.
+        let mut backdrop = Buffer::empty(wide.into());
+        app.chat_widget.render(backdrop.area, &mut backdrop);
+        assert_eq!(
+            app.chat_widget
+                .composer_images
+                .as_ref()
+                .unwrap()
+                .placements
+                .borrow()
+                .len(),
+            3
+        );
+        app.prepare_frame_images(&tui);
+        assert!(
+            app.chat_widget
+                .composer_images
+                .as_ref()
+                .unwrap()
+                .placements
+                .borrow()
+                .is_empty()
+        );
+        // A divider drag can hide the whole strip for a frame. Restoring the width
+        // reuses the prepared tile immediately, including its terminal payload.
+        app.render_chat_widget_frame(&mut tui, Size::new(8, wide.height))?;
+        assert!(tui.retained_images.is_empty());
+        app.render_chat_widget_frame(&mut tui, wide)?;
+        assert_eq!(tui.retained_images.len(), 3);
+        assert!(Arc::ptr_eq(&tui.retained_images[1].image, &portrait_image));
+        assert!(portrait_image.encoded.is_some());
+
+        app.chat_widget.handle_key_event(KeyCode::Home.into());
+        app.chat_widget.handle_paste("keep my draft ".to_string());
+        app.chat_widget.handle_key_event(KeyCode::End.into());
+        app.chat_widget.handle_key_event(KeyCode::Backspace.into());
+        app.render_chat_widget_frame(&mut tui, wide)?;
+        assert_eq!(tui.retained_images.len(), 2);
+        app.chat_widget.handle_key_event(KeyCode::Backspace.into());
+        app.render_chat_widget_frame(&mut tui, wide)?;
+        assert_eq!(tui.retained_images.len(), 1);
+        app.chat_widget.handle_key_event(KeyCode::Backspace.into());
+        app.render_chat_widget_frame(&mut tui, wide)?;
+        assert!(app.chat_widget.composer_images.is_none());
+        assert!(tui.retained_images.is_empty());
+        let rendered = buffer_text(last_rendered_buffer(&tui.terminal));
+        assert!(rendered.contains("keep my draft"), "{rendered}");
+        assert!(!rendered.contains("[Image #"), "{rendered}");
+        // A thumbnail may also be deleted before its background decode completes.
+        app.chat_widget
+            .attach_images([banner.clone()], ClipboardPasteContext::Composer);
+        app.render_chat_widget_frame(&mut tui, wide)?;
+        app.chat_widget.handle_key_event(KeyCode::Backspace.into());
+        app.render_chat_widget_frame(&mut tui, wide)?;
+        assert!(app.chat_widget.composer_images.is_none());
+        assert!(tui.retained_images.is_empty());
         tui.set_owned_screen(/*owned*/ false)?;
     }
     Ok(())

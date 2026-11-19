@@ -43,6 +43,7 @@ async fn load_model_document(
     canceled: oneshot::Receiver<()>,
     path: &PathUri,
     location: Option<SourceLocation>,
+    protocol: Option<ImageProtocol>,
 ) -> Result<DocumentContent> {
     let bytes = tokio::select! {
         biased;
@@ -50,13 +51,14 @@ async fn load_model_document(
         result = read => result?,
     };
     // Dropping a blocking decoder's handle leaves it running. Keep the preview slot until it exits.
-    decode_document(bytes, path, location).await
+    decode_document(bytes, path, location, protocol).await
 }
 
 async fn decode_document(
     bytes: Vec<u8>,
     path: &PathUri,
     location: Option<SourceLocation>,
+    protocol: Option<ImageProtocol>,
 ) -> Result<DocumentContent> {
     if !(FileLink {
         path: path.inferred_native_path_string(),
@@ -66,12 +68,14 @@ async fn decode_document(
     {
         return AppServerSession::preview_text(bytes).map(DocumentContent::Text);
     }
-    tokio::task::spawn_blocking(move || match SidebarImage::decode(&bytes) {
-        Ok(image) => Ok(DocumentContent::Image(Box::new(image))),
-        Err(image_error) => AppServerSession::preview_text(bytes)
-            .map(DocumentContent::Text)
-            .map_err(|_| image_error),
-    })
+    tokio::task::spawn_blocking(
+        move || match SidebarImage::decode_for_terminal(&bytes, protocol) {
+            Ok(image) => Ok(DocumentContent::Image(Box::new(image))),
+            Err(image_error) => AppServerSession::preview_text(bytes)
+                .map(DocumentContent::Text)
+                .map_err(|_| image_error),
+        },
+    )
     .await?
 }
 
@@ -122,6 +126,7 @@ pub(super) struct DocumentRenderOptions<'a> {
     pub(super) resize_hint: Option<&'a str>,
     pub(super) hint_focus: HintFocus,
     pub(super) image_protocol: Option<ImageProtocol>,
+    pub(super) dragging: bool,
 }
 
 const MAX_MODEL_DOCUMENTS: usize = 8;
@@ -197,8 +202,60 @@ impl Document {
         }
     }
 
+    pub(super) fn loading(
+        source: ThreadId,
+        path: PathUri,
+        backend: crate::backend_id::BackendId,
+        location: Option<SourceLocation>,
+    ) -> Self {
+        let original_path = AppServerPath::from_app_server(path.inferred_native_path_string());
+        Self::loading_with_original_path(source, path, original_path, backend, location)
+    }
+
+    fn loading_with_original_path(
+        source: ThreadId,
+        path: PathUri,
+        original_path: AppServerPath,
+        backend: crate::backend_id::BackendId,
+        location: Option<SourceLocation>,
+    ) -> Self {
+        Self::new(
+            DocumentSource::File {
+                thread: source,
+                original_path,
+            },
+            path,
+            backend,
+            location,
+            State::Loading(Instant::now()),
+            DocumentAccess::User,
+        )
+    }
+
     pub(super) fn is_diff(&self) -> bool {
         matches!(self.source, DocumentSource::Diff(_))
+    }
+
+    pub(super) fn image_source(&self) -> Option<ThreadId> {
+        match self.source {
+            DocumentSource::File { thread, .. } => Some(thread),
+            DocumentSource::Diff(_) => None,
+        }
+    }
+
+    pub(super) fn peek_image(&self) -> Option<SidebarImage> {
+        match &self.state {
+            State::Image(image) => Some(image.fork()),
+            _ => None,
+        }
+    }
+
+    pub(super) fn loading_image(&self) -> bool {
+        matches!(self.state, State::Loading(_))
+    }
+
+    pub(super) fn failed(&self) -> bool {
+        matches!(self.state, State::Failed { .. })
     }
 
     pub(super) fn link_at(&self, column: u16, row: u16) -> Option<ReaderLink> {
@@ -441,6 +498,7 @@ impl Document {
             hint_focus,
             resize_preview,
             image_protocol,
+            dragging,
         } = options;
         let buf = &mut *frame.buffer;
         let [_, area] = side_pane::tab_and_body(panel);
@@ -529,15 +587,13 @@ impl Document {
             }
         }
         match &mut self.state {
-            State::Image(image) => {
-                frame.image_placements.extend(image.paint(
-                    body,
-                    buf,
-                    image_protocol,
-                    motion,
-                    frames,
-                ))
-            }
+            State::Image(image) => frame.image_placements.extend(image.paint(
+                body,
+                buf,
+                image_protocol,
+                motion,
+                frames,
+            )),
             State::Loading(started) => {
                 let glyph = crate::motion::loading_glyph(*started, motion, frames);
                 Line::from(vec![
@@ -563,6 +619,7 @@ impl Document {
             } => {
                 let refreshing = matches!(&self.source, DocumentSource::Diff(source) if source.pending.is_some());
                 view.set_document_resize_preview(resize_preview);
+                view.set_divider_preview(dragging);
                 view.set_keymap_bindings(keymap);
                 if view.tick_selection(cells) {
                     frames.schedule_frame_in(std::time::Duration::from_millis(45));
@@ -660,6 +717,7 @@ impl Document {
                 if refreshing && let Some(gap) = gap {
                     Line::from("Refreshing…".dim()).render(gap, buf);
                 }
+                view.set_divider_preview(false);
                 if height > 0 {
                     let footer_area =
                         Rect::new(body.x, content.bottom() + gap_height, body.width, height);
@@ -714,6 +772,9 @@ impl App {
             && self.overlay.is_none()
             && self.conversation_frame.panel_area().is_some();
         for (owner, pane) in &mut self.threads.sidebars {
+            if *owner != parent {
+                pane.image_hover = Default::default();
+            }
             pane.cancel_hidden_document_primary(visible && *owner == parent);
         }
     }
@@ -800,6 +861,7 @@ impl App {
         focus: bool,
     ) -> Result<()> {
         if let Some(id) = self.open_document_tab(
+            tui,
             server,
             source,
             original_path,
@@ -819,6 +881,7 @@ impl App {
 
     pub(super) fn open_document_tab(
         &mut self,
+        tui: &tui::Tui,
         server: &AppServerSession,
         source: ThreadId,
         original_path: AppServerPath,
@@ -872,10 +935,29 @@ impl App {
             );
             return None;
         }
-        let request = uuid::Uuid::new_v4();
-        let access = match origin {
-            DocumentOrigin::User { .. } => DocumentAccess::User,
-            DocumentOrigin::Model => {
+        let protocol = self.preview_image_protocol(tui);
+        let (request, mut doc) = if matches!(origin, DocumentOrigin::User { .. }) {
+            if let Some(cached) = self
+                .sidebar_mut()
+                .image_hover
+                .take(backend_id, source, &path)
+            {
+                cached
+            } else {
+                (
+                    uuid::Uuid::new_v4(),
+                    Document::loading_with_original_path(
+                        source,
+                        path.clone(),
+                        original_path.clone(),
+                        backend_id,
+                        location,
+                    ),
+                )
+            }
+        } else {
+            let request = uuid::Uuid::new_v4();
+            let access = {
                 let reader = server.request_view();
                 let task_tx = tx.clone();
                 let task_path = path.clone();
@@ -883,7 +965,8 @@ impl App {
                 let (cancel, canceled) = oneshot::channel();
                 tokio::spawn(async move {
                     let read = reader.read_model_snapshot(source, &task_original, &task_path);
-                    let result = load_model_document(read, canceled, &task_path, location).await;
+                    let result =
+                        load_model_document(read, canceled, &task_path, location, protocol).await;
                     task_tx.send(AppEvent::SidebarDocumentLoaded {
                         backend_id,
                         parent,
@@ -893,27 +976,89 @@ impl App {
                     });
                 });
                 DocumentAccess::Model { load: Some(cancel) }
-            }
+            };
+            (
+                request,
+                Document::new(
+                    DocumentSource::File {
+                        thread: source,
+                        original_path: original_path.clone(),
+                    },
+                    path.clone(),
+                    backend_id,
+                    location,
+                    State::Loading(Instant::now()),
+                    access,
+                ),
+            )
         };
-        let pane = self.sidebar_mut();
-        if matches!(access, DocumentAccess::User) && !pane.opened_files.contains(&path) {
-            pane.opened_files.push(path.clone());
+        doc.go_to(location);
+        if matches!(doc.access, DocumentAccess::User) {
+            doc.subscribe(request, parent, server, self.app_event_tx.clone(), protocol);
         }
-        let mut doc = Document::new(
-            DocumentSource::File {
-                thread: source,
-                original_path,
-            },
-            path,
-            backend_id,
-            location,
-            State::Loading(Instant::now()),
-            access,
-        );
-        doc.subscribe(request, parent, server, tx);
+        let pane = self.sidebar_mut();
+        if matches!(doc.access, DocumentAccess::User) && !pane.opened_files.contains(&path) {
+            pane.opened_files.push(path);
+        }
         pane.documents.insert(request, doc);
         pane.add_document_tab(request);
         Some(request)
+    }
+
+    pub(super) fn load_document(
+        &self,
+        server: &AppServerSession,
+        parent: ThreadId,
+        request: uuid::Uuid,
+        doc: &Document,
+        original_path: AppServerPath,
+        protocol: Option<ImageProtocol>,
+    ) -> tokio::task::JoinHandle<()> {
+        let fs = server.file_system();
+        let backend_id = server.backend_id();
+        let source = doc
+            .image_source()
+            .expect("image previews load from a thread file");
+        let path = doc.path.clone();
+        let location = doc.location;
+        let tx = self.app_event_tx.clone();
+        tokio::spawn(async move {
+            let result = async {
+                if (FileLink {
+                    path: path.inferred_native_path_string(),
+                    location,
+                })
+                .is_image()
+                {
+                    // A quick sweep across file rows must not queue a decode (or hold a
+                    // full-size compressed buffer) for every row the pointer crosses.
+                    static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+                    let permit = SLOTS.acquire().await?;
+                    let bytes = fs.read_preview_file(source, &original_path, &path).await?;
+                    tokio::task::spawn_blocking(move || {
+                        let _permit = permit;
+                        match SidebarImage::decode_for_terminal(&bytes, protocol) {
+                            Ok(image) => Ok(DocumentContent::Image(Box::new(image))),
+                            Err(image_error) => AppServerSession::preview_text(bytes)
+                                .map(DocumentContent::Text)
+                                .map_err(|_| image_error),
+                        }
+                    })
+                    .await?
+                } else {
+                    let bytes = fs.read_preview_file(source, &original_path, &path).await?;
+                    AppServerSession::preview_text(bytes).map(DocumentContent::Text)
+                }
+            }
+            .await;
+            tx.send(AppEvent::SidebarDocumentLoaded {
+                backend_id,
+                parent,
+                tab: request,
+                request,
+                result,
+            });
+        })
     }
 
     /// A pan that starts on the image owns motion and release even over another pane or tab.
@@ -949,6 +1094,7 @@ impl App {
         let focused = self.panel_focus() == Some(PaneFocus::Sidebar);
         let panel = self.conversation_frame.panel_area();
         let parent = self.sidebar_parent();
+        let protocol = self.preview_image_protocol(tui);
         let Some(pane) = self.threads.sidebars.get_mut(&parent) else {
             return false;
         };
@@ -1006,7 +1152,7 @@ impl App {
                     if matches!(doc.state, State::Failed { .. }) {
                         doc.state = State::Loading(Instant::now());
                     }
-                    doc.subscribe(id, parent, server, self.app_event_tx.clone());
+                    doc.subscribe(id, parent, server, self.app_event_tx.clone(), protocol);
                     if !pane.opened_files.contains(&doc.path) {
                         pane.opened_files.push(doc.path.clone());
                     }
