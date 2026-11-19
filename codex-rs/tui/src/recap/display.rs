@@ -210,13 +210,12 @@ impl FullscreenGraphics {
                 "\x1b]1337;File=inline=1;width={columns};height={rows};preserveAspectRatio=0:{payload}\x07"
             )
         } else {
-            let command = pets::kitty_transmit_png_bytes(
+            let command = pets::kitty_display_png(
                 &png,
                 columns,
                 rows,
                 pets::KittyPlacement::Cursor(ANIMATION_IMAGE_ID),
-            )
-            .map_err(io::Error::other)?;
+            );
             // Place the picture under the live text without changing the shared pet encoder.
             out.write_all(command.replacen("a=T,", "a=T,z=-1,", 1).as_bytes())
         }
