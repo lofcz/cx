@@ -551,6 +551,11 @@ impl TranscriptView {
     ) {
         let width = area.width;
         let unseen_activity = self.unseen_activity;
+        if self.cache.reuse_text_width {
+            self.render(area, buffer, cells);
+            self.unseen_activity = unseen_activity;
+            return;
+        }
         let (summary, expanded) = self.sync_live_tool_summary(cells, collapse_turn_details, active);
         let disclose = !self.disclosure.live_ids.is_empty() && self.mode == HistoryRenderMode::Rich;
         let mode = self.mode;

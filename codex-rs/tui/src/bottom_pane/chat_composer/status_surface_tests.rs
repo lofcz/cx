@@ -342,8 +342,8 @@ fn sidebar_focus_keeps_dim_extension_status_rows() {
     ");
 }
 
-#[test]
-fn thumbnails_fit_after_basic_footer_rows_and_before_extra_status() {
+#[tokio::test]
+async fn thumbnails_fit_after_basic_footer_rows_and_before_extra_status() {
     let mut composer = composer();
     composer.attach_image(PathBuf::from("preview.png"));
     composer.insert_str("draft");
