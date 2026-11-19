@@ -245,7 +245,13 @@ async fn file_identity_and_open_eligibility_are_independent_of_text_preview()
     let uri = PathUri::from_host_native_path(&video)?;
     std::fs::write(&video, [0xff, 0])?;
     let original = LocalFile::inspect(&uri).await.expect("video");
-    let failed = super::super::decode_document(vec![0xff, 0], &uri, /*location*/ None).await;
+    let failed = super::super::decode_document(
+        vec![0xff, 0],
+        &uri,
+        /*location*/ None,
+        /*protocol*/ None,
+    )
+    .await;
     assert!(failed.is_err());
     assert_eq!(original.for_preview(&failed).viewer, Some(Viewer::Default));
     let replacement = dir.path().join("new.mov");

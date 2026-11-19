@@ -108,6 +108,12 @@ just rust_min_stack="$MIN_STACK" test \
     test(resume_picker) |
     test(rate_limit_recovery) |
     test(side_model) |
+    test(sidebar_image::) |
+    test(image_decode::) |
+    test(image_hover::) |
+    test(divider_drag) |
+    test(native_upload) |
+    test(composer_thumbnails) |
     test(open_agent_picker_selects_path_backed_agent) |
     test(pending_input_preview::tests) |
     test(pending_steer_cancel_hint_follows_effective_bindings) |

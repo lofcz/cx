@@ -834,6 +834,8 @@ impl TextLayout {
         for (screen_row, row) in self.visible_rows(area, start_row) {
             let mut row_area =
                 Rect::new(area.x, area.y + screen_row, area.width, /*height*/ 1);
+            buf.set_style(row_area, row.line.line.style);
+            row_area.width = row.content_width.min(area.width);
             // Selection and Find can keep this layout across palette changes.
             let colors = row
                 .markdown_reply
@@ -850,7 +852,7 @@ impl TextLayout {
                     colors.apply(&mut text, visual, source());
                 }
                 buf.set_style(row_area, text.style);
-                row_area.width = row.content_width;
+                row_area.width = row.content_width.min(area.width);
                 Paragraph::new(text).render(row_area, buf);
             } else {
                 let mut line = Cow::Borrowed(line);
@@ -858,7 +860,7 @@ impl TextLayout {
                     colors.apply(&mut line.to_mut().line, visual, source());
                 }
                 buf.set_style(row_area, line.line.style);
-                row_area.width = row.content_width;
+                row_area.width = row.content_width.min(area.width);
                 HyperlinkParagraph::new(std::slice::from_ref(line.as_ref()), line.line.style)
                     .render(row_area, buf);
             }
@@ -1103,7 +1105,7 @@ impl TextLayout {
                 let width = row.tabs.grapheme_width(offset, grapheme);
                 if start < range.end && start + grapheme.len() > range.start {
                     for selected_column in
-                        column..(column + width).min(usize::from(row.content_width))
+                        column..(column + width).min(usize::from(row.content_width.min(area.width)))
                     {
                         buf[(area.x + selected_column as u16, area.y + screen_row)]
                             .set_style(highlight);
@@ -1137,7 +1139,7 @@ impl TextLayout {
                     display_width(&self.text[row.source.clone()]),
                     row.source.len(),
                 );
-            if selected && column < usize::from(self.width) {
+            if selected && column < usize::from(self.width.min(area.width)) {
                 buf[(area.x + column as u16, area.y + screen_row)]
                     .set_style(Style::default().add_modifier(Modifier::REVERSED));
             }
@@ -1234,7 +1236,6 @@ impl TextLayout {
 
     fn visible_rows(&self, area: Rect, start_row: usize) -> impl Iterator<Item = (u16, &TextRow)> {
         let height = if area.width == 0 { 0 } else { area.height };
-        debug_assert!(area.width == 0 || area.width == self.width);
         self.rows
             .iter()
             .skip(start_row)
