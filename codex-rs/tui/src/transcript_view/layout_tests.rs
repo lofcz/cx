@@ -273,6 +273,85 @@ async fn local_markdown_images_appear_at_their_labels_in_compact_replies() {
     insta::assert_snapshot!("inline_markdown_images", displayed.trim_end());
 }
 
+#[test]
+fn divider_drag_clips_cached_markdown_until_release() {
+    let cells: Vec<Arc<dyn HistoryCell>> =
+        vec![Arc::new(crate::history_cell::AgentMarkdownCell::new(
+            format!(
+                "{}\n\n```rust\n{}\n```",
+                "A long answer with prose and **formatting**. ".repeat(64),
+                "let value = \"a code line long enough to cross the moving divider\";\n"
+                    .repeat(512)
+            ),
+            std::path::Path::new("."),
+        ))];
+    let screen = Rect::new(0, 0, 100, 18);
+    let mut buf = Buffer::empty(screen);
+    let mut view = TranscriptView::default();
+    view.render(screen, &mut buf, &cells);
+    let original = Arc::clone(&view.visible[0].layout);
+    view.set_divider_preview(true);
+    for width in [36, 40, 42] {
+        let area = Rect::new(0, 0, width, screen.height);
+        buf.reset();
+        view.render(area, &mut buf, &cells);
+        assert!(Arc::ptr_eq(&view.visible[0].layout, &original));
+        assert!((0..screen.height).all(|y| buf[(width, y)].symbol() == " "));
+    }
+    view.set_divider_preview(false);
+    view.render(Rect::new(0, 0, 42, screen.height), &mut buf, &cells);
+    let reflowed = &view.visible[0].layout;
+    assert!(!Arc::ptr_eq(reflowed, &original));
+    assert!(reflowed.row_count() > original.row_count());
+}
+
+#[tokio::test]
+async fn divider_drag_reuses_visible_transcript_image_across_widths() {
+    use crate::history_cell::new_image_generation_call;
+    use crate::pets::ImageProtocol;
+    use codex_utils_absolute_path::AbsolutePathBuf;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wide.png");
+    let pixels = image::RgbImage::new(768, 192);
+    let cells: Vec<Arc<dyn HistoryCell>> = vec![Arc::new(new_image_generation_call(
+        "image".into(),
+        "completed",
+        None,
+        Some(AbsolutePathBuf::try_from(path.clone()).unwrap()),
+    ))];
+    let (frames, mut rx) = crate::tui::FrameRequester::test_channel();
+    for protocol in [ImageProtocol::Kitty, ImageProtocol::KittyLocalFile] {
+        let mut view = TranscriptView::default();
+        view.image_protocol = Some(protocol);
+        pixels.save(&path).unwrap();
+        let paint = |view: &mut TranscriptView, width| {
+            let area = Rect::new(0, 0, width, 40);
+            view.render(area, &mut Buffer::empty(area), &cells);
+            view.request_visible_images(&frames, async { true }, /*streaming*/ None);
+        };
+        paint(&mut view, 160);
+        rx.recv().await.unwrap();
+        paint(&mut view, 160);
+        let original = view.image_placements().pop().expect("visible image");
+        // A visible entry keeps its prepared thumbnail and refits it in memory across
+        // divider widths instead of re-reading the file.
+        let narrow = {
+            paint(&mut view, 12);
+            view.image_placements().pop().expect("visible image")
+        };
+        let restored = {
+            paint(&mut view, 160);
+            view.image_placements().pop().expect("visible image")
+        };
+        assert_eq!(narrow.area.width, 10);
+        assert!(narrow.area.width < original.area.width);
+        assert_eq!(original.area, restored.area);
+        assert!(Arc::ptr_eq(&original.image, &restored.image));
+        assert!(narrow.image.pixels.width() < original.image.pixels.width());
+    }
+}
+
 #[tokio::test]
 async fn inspected_photo_requires_its_own_local_workspace_even_with_a_cached_namesake() {
     use crate::history_cell::new_view_image_tool_call;
