@@ -2086,15 +2086,27 @@ impl App {
                     self.model_preview_load = None;
                     tui.frame_requester().schedule_frame();
                 }
-                if let Some(doc) = self.threads.sidebars.get_mut(&Some(parent)).and_then(|pane| pane.documents.get_mut(&tab))
+                let Some(pane) = self.threads.sidebars.get_mut(&Some(parent)) else {
+                    return Ok(Dispatch::Done(AppRunControl::Continue));
+                };
+                if let Some(doc) = pane.documents.get_mut(&tab) {
+                    if doc.backend == backend_id {
+                        let snapshot = model_load
+                            && doc.model_loading()
+                            && app_server.backend_id() == backend_id;
+                        if snapshot || doc.watch.as_ref().is_some_and(|(id, _)| *id == request) {
+                            doc.path_actions
+                                .set_local_file(local_file.map(|file| file.for_preview(&result)));
+                            doc.loaded(result);
+                            tui.frame_requester().schedule_frame();
+                        }
+                    }
+                } else if request == tab
+                    && let Some(doc) = pane.image_hover.document_mut(tab)
                     && doc.backend == backend_id
                 {
-                    let snapshot = model_load && doc.model_loading() && app_server.backend_id() == backend_id;
-                    if snapshot || doc.watch.as_ref().is_some_and(|(id, _)| *id == request) {
-                        doc.path_actions.set_local_file(local_file.map(|file| file.for_preview(&result)));
-                        doc.loaded(result);
-                        tui.frame_requester().schedule_frame();
-                    }
+                    doc.loaded(result);
+                    tui.frame_requester().schedule_frame();
                 }
             }
             AppEvent::SidebarFilesLoaded { backend_id, parent, request, page } => {
