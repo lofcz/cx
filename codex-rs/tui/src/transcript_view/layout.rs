@@ -112,6 +112,7 @@ pub(super) struct LayoutCache {
     entries: Vec<CachedLayout>,
     viewport_height: u16,
     document_resize_preview: bool,
+    pub(super) reuse_text_width: bool,
     frame: u64,
     render_state: Option<RenderState>,
     #[cfg(test)]
@@ -151,6 +152,11 @@ pub(super) struct CellPresentation {
 }
 
 impl TranscriptView {
+    /// During a divider drag, clip painted text and keep image placements sized to the pane.
+    pub(crate) fn set_divider_preview(&mut self, dragging: bool) {
+        self.cache.reuse_text_width = dragging && !self.has_active_interaction();
+    }
+
     fn rich_image_protocol(&self, mode: HistoryRenderMode) -> Option<crate::pets::ImageProtocol> {
         self.image_protocol
             .filter(|_| mode == HistoryRenderMode::Rich)
@@ -449,7 +455,9 @@ impl LayoutCache {
         let source = Arc::downgrade(cell);
         let animation_tick = cell.transcript_animation_tick();
         if let Some(index) = self.entries.iter().position(|entry| {
-            (entry.width == width || self.document_resize_preview)
+            (entry.width == width
+                || self.document_resize_preview
+                || (self.reuse_text_width && entry.layout.image.is_none()))
                 && entry.presentation == presentation
                 && entry.source.ptr_eq(&source)
                 && (entry.rendered_frame == self.frame
@@ -457,7 +465,7 @@ impl LayoutCache {
                         && entry.animation_tick == animation_tick))
         }) {
             let entry = &mut self.entries[index];
-            if entry.width != width {
+            if entry.width != width && self.document_resize_preview {
                 // Keep the document's styled source and links while the divider moves.
                 entry.layout = Arc::new(entry.layout.rewrap(width));
                 entry.width = width;
@@ -536,7 +544,9 @@ impl LayoutCache {
         let source = Arc::downgrade(cell);
         let animation_tick = cell.transcript_animation_tick();
         if let Some(index) = self.entries.iter().position(|entry| {
-            entry.width == width
+            (entry.width == width
+                || self.document_resize_preview
+                || (self.reuse_text_width && entry.layout.image.is_none()))
                 && entry.presentation.expanded == presentation.expanded
                 && entry.presentation.disclosure == presentation.disclosure
                 && entry.presentation.detailed == presentation.detailed
