@@ -250,6 +250,7 @@ mod feedback_upload;
 mod file_change_approvals;
 mod history_pagination;
 mod history_ui;
+mod image_hover;
 mod input;
 mod link_hover;
 mod loaded_threads;
@@ -1806,6 +1807,7 @@ impl App {
             !self.app_server_target.uses_remote_workspace()
                 && crate::projectless::has_only_local_environments(&self.environment_manager)
         });
+        let protocol = protocol.map(crate::pets::ImageProtocol::for_interactive_image);
         self.chat_widget
             .prepare_composer_images(protocol, cell_size, &tui.frame_requester());
         protocol
