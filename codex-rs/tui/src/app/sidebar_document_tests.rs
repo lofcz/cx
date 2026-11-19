@@ -1457,6 +1457,7 @@ fn closing_a_preview_waits_for_image_decoding() -> Result<()> {
                 canceled,
                 &path,
                 /*location*/ None,
+                /*protocol*/ None,
             ));
             assert!(futures::poll!(&mut load).is_pending());
             drop(close);
@@ -1483,7 +1484,14 @@ async fn binary_preview_notice_depends_on_contents() -> Result<()> {
         ("capture.mp4", b"\0\0\0\x18ftypmp42\0\0\0\0mp42isom"),
     ] {
         let path = PathUri::parse(&format!("file:///archive/{name}"))?;
-        let preview = match decode_document(bytes.to_vec(), &path, /*location*/ None).await {
+        let preview = match decode_document(
+            bytes.to_vec(),
+            &path,
+            /*location*/ None,
+            /*protocol*/ None,
+        )
+        .await
+        {
             Ok(DocumentContent::Text(text)) => format!("{name}\n{text}"),
             Ok(DocumentContent::Image(_)) => panic!("unexpected image preview for {name}"),
             Ok(DocumentContent::Directory(..)) => panic!("unexpected folder for {name}"),
