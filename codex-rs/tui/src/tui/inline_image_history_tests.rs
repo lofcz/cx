@@ -40,16 +40,18 @@ fn preview_at(protocol: ImageProtocol, y: u16) -> ImagePlacement {
             survives_history_insertion: protocol.survives_history_insertion(),
             columns: 2,
             rows: 1,
-            pixels: image::RgbaImage::from_pixel(
+            pixels: Arc::new(image::RgbaImage::from_pixel(
                 /*width*/ 16,
                 /*height*/ 16,
                 image::Rgba([0, 100, 200, 255]),
-            ),
+            )),
+            encoded: None,
             cell_width: 8,
             cell_height: 16,
         }),
         area: Rect::new(/*x*/ 0, y, /*width*/ 2, /*height*/ 1),
         first_row: 0,
+        crop: None,
         file: None,
         terminal_id: None,
     }
@@ -212,22 +214,31 @@ fn iterm2_file_preview_is_deleted_before_history_and_uploaded_on_the_next_draw()
     assert!(redraw.contains("_Ga=T,t=f,"), "{redraw:?}");
 }
 
-#[test]
-fn iterm2_sidebar_preview_is_erased_before_history_and_redrawn_from_memory() {
+#[tokio::test]
+async fn iterm2_sidebar_preview_is_erased_before_history_and_redrawn_from_memory() {
     let viewport = Rect::new(
         /*x*/ 0, /*y*/ 4, /*width*/ 32, /*height*/ 4,
     );
     let path =
         codex_utils_cargo_bin::find_resource!("tests/fixtures/progressive-squares.jpg").unwrap();
     let mut sidebar = SidebarImage::decode(&std::fs::read(path).unwrap()).unwrap();
-    let preview = sidebar
-        .paint(
-            viewport,
-            &mut ratatui::buffer::Buffer::empty(viewport),
-            Some(ImageProtocol::KittyLocalFile),
-            Some((8, 16)),
-        )
-        .unwrap();
+    let frames = crate::tui::FrameRequester::test_dummy();
+    let preview = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            if let Some(preview) = sidebar.paint(
+                viewport,
+                &mut ratatui::buffer::Buffer::empty(viewport),
+                Some(ImageProtocol::KittyLocalFile),
+                crate::motion::MotionMode::Reduced,
+                &frames,
+            ) {
+                break preview;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("sidebar render");
     let (flush, redraw) = kitty_history_output(preview, viewport, ScrollbackStrategy::Standard);
     let (before_history, _) = flush
         .split_once("\x1b[1;4r")
