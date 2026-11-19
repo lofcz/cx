@@ -68,6 +68,16 @@ impl App {
         let Some(incoming) = self.begin_tui_event(tui, app_server, event) else {
             return Ok(AppRunControl::Continue);
         };
+        self.update_image_hover(tui, app_server, &incoming.event);
+        if self.divider_drag.is_some()
+            && matches!(&incoming.event, TuiEvent::Mouse(mouse)
+            if matches!(mouse.kind, MouseEventKind::Drag(MouseButton::Left) | MouseEventKind::Up(MouseButton::Left)))
+        {
+            tui.link_hover.observe(&incoming.event);
+            if self.handle_divider_event(tui, &incoming.event).await? {
+                return Ok(AppRunControl::Continue);
+            }
+        }
         if Box::pin(sidebar_close::handle(
             self,
             tui,

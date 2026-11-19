@@ -111,8 +111,16 @@ async fn live_and_saved_cloud_replies_open_the_original_computers_file() -> Resu
             cloud_root: Some(RegisteredPath::new(computer.into(), root.path.clone())),
         };
         let origin = DocumentOrigin::User { focus: true };
-        app.open_document_tab(&server, thread, original_path.clone(), file, target, origin)
-            .unwrap()
+        app.open_document_tab(
+            &tui,
+            &server,
+            thread,
+            original_path.clone(),
+            file,
+            target,
+            origin,
+        )
+        .unwrap()
     };
     // After scrolling to the end, a plain link keeps our place. A line link uses the new file.
     let mut visible = Vec::new();

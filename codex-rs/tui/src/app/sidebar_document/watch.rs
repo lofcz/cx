@@ -13,6 +13,7 @@ use crate::app_server_session::fs::PreviewUnavailable;
 use crate::app_server_session::fs::windows_preview::PreviewError;
 #[cfg(windows)]
 use crate::app_server_session::fs::windows_preview::WindowsPreview;
+use crate::pets::ImageProtocol;
 use crate::sidebar_file::LocalFile;
 use crate::sidebar_image::DocumentContent;
 use cap_fs_ext::MetadataExt;
@@ -171,6 +172,7 @@ impl Document {
         parent: ThreadId,
         server: &AppServerSession,
         tx: AppEventSender,
+        protocol: Option<ImageProtocol>,
     ) {
         self.path_actions.set_local_file(/*file*/ None);
         if !matches!(self.access, super::DocumentAccess::User) {
@@ -223,12 +225,12 @@ impl Document {
                         let bytes = preview
                             .read(&reader, source, &original_path, &path, local_file)
                             .await?;
-                        return super::decode_document(bytes, &path, location).await;
+                        return super::decode_document(bytes, &path, location, protocol).await;
                     }
                     let bytes = reader
                         .read_preview_file(source, &original_path, &path)
                         .await?;
-                    super::decode_document(bytes, &path, location).await
+                    super::decode_document(bytes, &path, location, protocol).await
                 }
                 .await;
                 let verified = fs
@@ -262,7 +264,7 @@ impl Document {
                         PreviewUnavailable::RemoteDirectory
                     );
                     let bytes = fs.read_cloud_preview(&root, &path).await?;
-                    super::decode_document(bytes, &path, location).await
+                    super::decode_document(bytes, &path, location, protocol).await
                 };
                 tokio::select! {
                     _ = changes.changed() => {},

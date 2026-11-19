@@ -100,6 +100,7 @@ impl App {
             return;
         };
         let tx = self.app_event_tx.clone();
+        let protocol = self.preview_image_protocol(tui);
         let pane = self.sidebar_mut();
         let Some(content @ SidebarContent::Document(id)) = pane.visible_content() else {
             return;
@@ -121,7 +122,7 @@ impl App {
             FileAction::OpenEntry(_) | FileAction::Back => {
                 match doc.navigate(choice, &mut pane.opened_files) {
                     Ok(true) => {
-                        doc.subscribe(id, parent, server, tx);
+                        doc.subscribe(id, parent, server, tx, protocol);
                         pane.tabs_revision += 1;
                     }
                     Ok(false) => return,

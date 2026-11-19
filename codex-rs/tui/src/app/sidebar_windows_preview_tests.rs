@@ -221,10 +221,12 @@ async fn windows_tabs_preserve_the_spelling_of_each_file() -> Result<()> {
     let thread = ThreadId::new();
     crate::app::owned_transcript::tests::attach_thread(&mut app, thread);
     let server = Box::pin(crate::start_embedded_app_server_for_picker(&app.config)).await?;
+    let tui = crate::tui::test_support::make_test_tui()?;
     let dir = tempfile::tempdir()?;
     let mut open = |name: &str| {
         let path = PathUri::from_host_native_path(dir.path().join(name)).unwrap();
         app.open_document_tab(
+            &tui,
             &server,
             thread,
             AppServerPath::from_app_server(name),
