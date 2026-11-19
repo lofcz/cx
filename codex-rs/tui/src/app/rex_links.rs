@@ -379,7 +379,7 @@ fn validate(workspace: &Workspace, path: &Path, identity: LocalFile) -> Result<b
         return Ok(false);
     }
     if crate::sidebar_image::supports_path(name.to_str().ok_or(Retry)?) {
-        Ok(SidebarImage::decode(&bytes).is_ok())
+        Ok(SidebarImage::decode_for_terminal(&bytes, /*protocol*/ None).is_ok())
     } else {
         Ok(AppServerSession::preview_text(bytes).is_ok())
     }
