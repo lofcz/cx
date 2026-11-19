@@ -16,10 +16,10 @@ fn sequential_jpeg_above_raster_limit_opens_at_sidebar_size() {
     JpegEncoder::new(&mut bytes).encode_image(&source).unwrap();
     drop(source);
     let preview = SidebarImage::decode(&bytes).unwrap();
-    insta::assert_snapshot!(preview.label, @"JPG · 6544 × 1721");
-    assert_eq!(preview.source_size, (6544, 1721));
+    insta::assert_snapshot!(preview.label(), @"JPG · 6544 × 1721");
+    assert_eq!(preview.source_size(), (6544, 1721));
     let expected = RgbImage::from_pixel(768, 202, Rgb([64; 3]));
-    assert_eq!(preview.raster.into_rgb8(), expected);
+    assert_eq!(preview.raster().clone().into_rgb8(), expected);
 }
 
 #[test]
