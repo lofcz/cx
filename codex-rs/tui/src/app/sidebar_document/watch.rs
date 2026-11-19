@@ -10,6 +10,7 @@ use super::ThreadId;
 use crate::app_server_session::fs::windows_preview::PreviewError;
 #[cfg(windows)]
 use crate::app_server_session::fs::windows_preview::WindowsPreview;
+use crate::pets::ImageProtocol;
 use crate::sidebar_file::LocalFile;
 #[cfg(windows)]
 use crate::sidebar_image::DocumentContent;
@@ -22,6 +23,7 @@ impl Document {
         parent: ThreadId,
         server: &AppServerSession,
         tx: AppEventSender,
+        protocol: Option<ImageProtocol>,
     ) {
         self.path_actions.set_local_file(/*file*/ None);
         if !matches!(self.access, super::DocumentAccess::User) {
@@ -59,10 +61,10 @@ impl Document {
                         let bytes = preview
                             .read(&reader, source, &original_path, &path, local_file)
                             .await?;
-                        return super::decode_document(bytes, &path, location).await;
+                        return super::decode_document(bytes, &path, location, protocol).await;
                     }
                     let bytes = fs.read_preview_file(source, &original_path, &path).await?;
-                    super::decode_document(bytes, &path, location).await
+                    super::decode_document(bytes, &path, location, protocol).await
                 }
                 .await;
                 let verified = fs
