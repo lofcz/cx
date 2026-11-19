@@ -2523,6 +2523,8 @@ impl App {
             | AppEvent::ApplyPermissionShortcut { .. }
             | AppEvent::OpenFeedback
             | AppEvent::FeedbackSubmitted { .. }
+            | AppEvent::ManageAccounts(..)
+            | AppEvent::AccountNamePrompt { .. }
             | AppEvent::LaunchExternalEditor
             | AppEvent::RefreshWindowsSandbox { .. }
             | AppEvent::BeginWindowsSandboxElevatedSetup { .. }
