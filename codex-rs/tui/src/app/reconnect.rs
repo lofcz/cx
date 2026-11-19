@@ -401,6 +401,7 @@ impl App {
             }
             if let Some(pane) = self.threads.sidebars.get_mut(&self.sidebar_parent()) {
                 pane.opening = None;
+                pane.image_hover = Default::default();
             }
             self.reconnect.offline = true;
             self.chat_widget.config_panel_reasoning_summary = None;
