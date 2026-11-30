@@ -570,6 +570,10 @@ fn bare_hash_rejects_ambiguous_matches() {
             assert!(message.contains("ambiguous"));
             assert!(message.contains("1, 3"));
         }
+        FunctionCallError::FailedBeforeExecution(message) => {
+            panic!("unexpected failed-before-execution error: {message}")
+        }
+        FunctionCallError::Blocked(message) => panic!("unexpected blocked error: {message}"),
         FunctionCallError::Fatal(message) => panic!("unexpected fatal error: {message}"),
     }
 }
@@ -599,6 +603,10 @@ fn assert_respond_to_model_contains(error: FunctionCallError, snippets: &[&str])
                 );
             }
         }
+        FunctionCallError::FailedBeforeExecution(message) => {
+            panic!("unexpected failed-before-execution error: {message}")
+        }
+        FunctionCallError::Blocked(message) => panic!("unexpected blocked error: {message}"),
         FunctionCallError::Fatal(message) => panic!("unexpected fatal error: {message}"),
     }
 }
