@@ -19,3 +19,7 @@ ssh winpc "python3 - --root ~/cx-build --stamp '$compat'" < scripts/cx_compat_ve
 For another build directory, run `python3 scripts/cx_compat_version.py --root "$build_root" --stamp "$compat"`. Keep the stamped Cargo files out of commits. Build with `--locked` and set the display timestamp separately.
 
 Before switching the local launcher, verify the candidate with a fresh model catalog request. Check that the refreshed models_cache.json reports the resolved client_version and includes the requested model. Verify a live request through the installed cx and retain the prior working build for rollback.
+
+# Collaboration tools
+
+Astra validates the reserved `collaboration.spawn_agent` schema on every request. Preserve its schema when changing local concurrency behavior. Test the candidate against Astra before installation or release. A successful local tool invocation alone cannot detect a server-side schema rejection.
