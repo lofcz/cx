@@ -173,9 +173,14 @@ struct V2ResidencyState {
     // One entry per reservation. Concurrent reloads may target the same worker.
     pending: Vec<ThreadId>,
     limit_override: Option<usize>,
+    requested_limit: Option<usize>,
 }
 
 impl V2ResidencyState {
+    fn effective_override(&self) -> Option<usize> {
+        self.limit_override.or(self.requested_limit)
+    }
+
     fn occupied_slots(&self) -> usize {
         self.residents.len() + self.pending.len()
     }
@@ -243,7 +248,31 @@ impl LocalAgentRuntime {
     }
 
     pub(crate) fn subagent_limit_override(&self) -> Option<usize> {
-        self.residency.state().limit_override
+        self.residency.state().effective_override()
+    }
+
+    /// The lead can expand the default for this session. Explicit settings always win.
+    pub(crate) fn request_subagent_capacity(
+        &self,
+        config: &Config,
+        count: usize,
+    ) -> Result<(), String> {
+        let default = config
+            .multi_agent_v2
+            .max_concurrent_threads_per_session
+            .saturating_sub(1);
+        let mut state = self.residency.state();
+        if count <= state.effective_override().unwrap_or(default) {
+            return Ok(());
+        }
+        if config.multi_agent_v2.explicit_thread_limit || state.limit_override.is_some() {
+            return Err("The requested count exceeds the configured subagent limit.".into());
+        }
+        if !self.supports_subagent_limit_update() {
+            return Err("Live subagent limit changes are unavailable in this session.".into());
+        }
+        state.requested_limit = Some(count);
+        Ok(())
     }
 
     pub(crate) fn subagent_limit(
@@ -319,7 +348,7 @@ impl V2Residency {
         loop {
             {
                 let mut state = self.state();
-                let max_threads = state.limit_override.unwrap_or(configured_capacity);
+                let max_threads = state.effective_override().unwrap_or(configured_capacity);
                 if state.occupied_slots() < max_threads {
                     state.pending.push(thread_id);
                     return Ok(V2ResidencySlot {
