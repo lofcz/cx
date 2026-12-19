@@ -118,6 +118,10 @@ enum AnthropicContentBlockStart {
         name: String,
         input: Option<Value>,
     },
+    Thinking {
+        thinking: Option<String>,
+        signature: Option<String>,
+    },
     RedactedThinking {
         data: String,
     },
@@ -166,20 +170,39 @@ struct AnthropicError {
 struct AnthropicStreamState {
     response_id: Option<String>,
     tool_names: AnthropicToolNameMap,
-    content: String,
-    content_started: bool,
-    content_id: Option<ResponseItemId>,
-    tool_calls: BTreeMap<usize, ToolCallState>,
-    reasoning: String,
-    reasoning_signature: String,
-    redacted_reasoning: Option<String>,
-    reasoning_started: bool,
+    /// Content blocks still streaming, by their index in the message. Each block becomes its
+    /// own item when it stops, in the order the model produced it. A response can interleave
+    /// several thinking blocks with text and tool calls. Every thinking block keeps its own
+    /// signature and place, because the API checks a replayed signature against everything
+    /// that preceded the block when it was created.
+    blocks: BTreeMap<usize, OpenBlock>,
     completed_tool_calls: bool,
     token_usage: TokenUsage,
     raw_input_tokens: i64,
     cache_creation_input_tokens: i64,
     seen_usage: bool,
     stop_reason: Option<String>,
+}
+
+enum OpenBlock {
+    Text(TextBlock),
+    Thinking(ThinkingBlock),
+    Tool(ToolCallState),
+}
+
+#[derive(Default)]
+struct TextBlock {
+    /// Set when the first text arrives and the item is announced.
+    id: Option<ResponseItemId>,
+    text: String,
+}
+
+#[derive(Default)]
+struct ThinkingBlock {
+    started: bool,
+    text: String,
+    signature: String,
+    redacted: Option<String>,
 }
 
 #[derive(Default)]
@@ -210,14 +233,14 @@ impl AnthropicStreamState {
                 content_block,
             } => {
                 self.apply_content_block_start(index, content_block, tx_event)
-                    .await
+                    .await?;
             }
             AnthropicStreamEvent::ContentBlockDelta { index, delta } => {
-                self.apply_content_block_delta(index, delta, tx_event).await
+                self.apply_content_block_delta(index, delta, tx_event)
+                    .await?;
             }
             AnthropicStreamEvent::ContentBlockStop { index } => {
-                // Deltas carry the data; stop only marks the block boundary.
-                let _ = index;
+                self.finish_block(index, tx_event).await?;
             }
             AnthropicStreamEvent::MessageDelta { delta, usage } => {
                 if let Some(usage) = usage {
@@ -265,37 +288,63 @@ impl AnthropicStreamState {
         index: usize,
         content_block: AnthropicContentBlockStart,
         tx_event: &mpsc::Sender<Result<ResponseEvent, ApiError>>,
-    ) {
+    ) -> Result<(), ApiError> {
         match content_block {
             AnthropicContentBlockStart::Text { text } => {
+                self.open_text(index, tx_event).await?;
                 if let Some(text) = text
                     && !text.is_empty()
                 {
-                    self.emit_text_delta(text, tx_event).await;
+                    self.emit_text_delta(index, text, tx_event).await;
                 }
             }
             AnthropicContentBlockStart::ToolUse { id, name, input } => {
-                let state = self.tool_calls.entry(index).or_default();
-                state.id = Some(id);
-                if let Some(tool_name) = self.tool_names.get(&name) {
-                    state.namespace = tool_name.namespace.clone();
-                    state.name = Some(tool_name.name.clone());
-                } else {
-                    state.namespace = None;
+                self.open_tool(index, tx_event).await?;
+                let (namespace, name) = match self.tool_names.get(&name) {
+                    Some(tool_name) => (tool_name.namespace.clone(), tool_name.name.clone()),
+                    None => (None, name),
+                };
+                if let Some(OpenBlock::Tool(state)) = self.blocks.get_mut(&index) {
+                    state.id = Some(id);
+                    state.namespace = namespace;
                     state.name = Some(name);
-                }
-                if let Some(input) = input
-                    && input != Value::Object(Default::default())
-                {
-                    state.arguments.push_str(&input.to_string());
+                    if let Some(input) = input
+                        && input != Value::Object(Default::default())
+                    {
+                        state.arguments.push_str(&input.to_string());
+                    }
                 }
                 self.start_tool_call(index, tx_event).await;
             }
+            AnthropicContentBlockStart::Thinking {
+                thinking,
+                signature,
+            } => {
+                self.open_thinking(index, tx_event).await?;
+                if let Some(thinking) = thinking
+                    && !thinking.is_empty()
+                {
+                    self.emit_reasoning_delta(index, thinking, tx_event).await;
+                }
+                if let Some(signature) = signature
+                    && !signature.is_empty()
+                {
+                    self.push_signature(index, signature, tx_event).await;
+                }
+            }
             AnthropicContentBlockStart::RedactedThinking { data } => {
-                self.emit_redacted_reasoning(data, tx_event).await;
+                if data.is_empty() {
+                    return Ok(());
+                }
+                self.open_thinking(index, tx_event).await?;
+                self.start_reasoning(index, tx_event).await;
+                if let Some(OpenBlock::Thinking(block)) = self.blocks.get_mut(&index) {
+                    block.redacted = Some(data);
+                }
             }
             AnthropicContentBlockStart::Unknown => {}
         }
+        Ok(())
     }
 
     async fn apply_content_block_delta(
@@ -303,44 +352,96 @@ impl AnthropicStreamState {
         index: usize,
         delta: AnthropicContentBlockDelta,
         tx_event: &mpsc::Sender<Result<ResponseEvent, ApiError>>,
-    ) {
+    ) -> Result<(), ApiError> {
         match delta {
             AnthropicContentBlockDelta::TextDelta { text } => {
                 if !text.is_empty() {
-                    self.emit_text_delta(text, tx_event).await;
+                    self.open_text(index, tx_event).await?;
+                    self.emit_text_delta(index, text, tx_event).await;
                 }
             }
             AnthropicContentBlockDelta::InputJsonDelta { partial_json } => {
                 if partial_json.is_empty() {
-                    return;
+                    return Ok(());
                 }
-                let state = self.tool_calls.entry(index).or_default();
-                state.arguments.push_str(&partial_json);
+                self.open_tool(index, tx_event).await?;
+                if let Some(OpenBlock::Tool(state)) = self.blocks.get_mut(&index) {
+                    state.arguments.push_str(&partial_json);
+                }
                 self.start_tool_call(index, tx_event).await;
                 self.emit_tool_delta(index, tx_event).await;
             }
             AnthropicContentBlockDelta::ThinkingDelta { thinking } => {
                 if !thinking.is_empty() {
-                    self.emit_reasoning_delta(thinking, tx_event).await;
+                    self.open_thinking(index, tx_event).await?;
+                    self.emit_reasoning_delta(index, thinking, tx_event).await;
                 }
             }
             AnthropicContentBlockDelta::SignatureDelta { signature } => {
-                self.start_reasoning(tx_event).await;
-                self.reasoning_signature.push_str(&signature);
+                self.open_thinking(index, tx_event).await?;
+                self.push_signature(index, signature, tx_event).await;
             }
             AnthropicContentBlockDelta::Unknown => {}
         }
+        Ok(())
     }
 
-    async fn start_reasoning(&mut self, tx_event: &mpsc::Sender<Result<ResponseEvent, ApiError>>) {
-        if self.reasoning_started {
+    /// Keeps a text block at `index`, finishing any other block a provider left there.
+    async fn open_text(
+        &mut self,
+        index: usize,
+        tx_event: &mpsc::Sender<Result<ResponseEvent, ApiError>>,
+    ) -> Result<(), ApiError> {
+        if !matches!(self.blocks.get(&index), Some(OpenBlock::Text(_))) {
+            self.finish_block(index, tx_event).await?;
+            self.blocks
+                .insert(index, OpenBlock::Text(TextBlock::default()));
+        }
+        Ok(())
+    }
+
+    async fn open_thinking(
+        &mut self,
+        index: usize,
+        tx_event: &mpsc::Sender<Result<ResponseEvent, ApiError>>,
+    ) -> Result<(), ApiError> {
+        if !matches!(self.blocks.get(&index), Some(OpenBlock::Thinking(_))) {
+            self.finish_block(index, tx_event).await?;
+            self.blocks
+                .insert(index, OpenBlock::Thinking(ThinkingBlock::default()));
+        }
+        Ok(())
+    }
+
+    async fn open_tool(
+        &mut self,
+        index: usize,
+        tx_event: &mpsc::Sender<Result<ResponseEvent, ApiError>>,
+    ) -> Result<(), ApiError> {
+        if !matches!(self.blocks.get(&index), Some(OpenBlock::Tool(_))) {
+            self.finish_block(index, tx_event).await?;
+            self.blocks
+                .insert(index, OpenBlock::Tool(ToolCallState::default()));
+        }
+        Ok(())
+    }
+
+    async fn start_reasoning(
+        &mut self,
+        index: usize,
+        tx_event: &mpsc::Sender<Result<ResponseEvent, ApiError>>,
+    ) {
+        let Some(OpenBlock::Thinking(block)) = self.blocks.get_mut(&index) else {
+            return;
+        };
+        if block.started {
             return;
         }
-        self.reasoning_started = true;
+        block.started = true;
         let _ = tx_event
             .send(Ok(ResponseEvent::OutputItemAdded(
                 ResponseItem::Reasoning {
-                    id: Some(reasoning_id()),
+                    id: Some(reasoning_id(index)),
                     summary: Vec::new(),
                     content: Some(Vec::new()),
                     encrypted_content: None,
@@ -352,11 +453,14 @@ impl AnthropicStreamState {
 
     async fn emit_reasoning_delta(
         &mut self,
+        index: usize,
         thinking: String,
         tx_event: &mpsc::Sender<Result<ResponseEvent, ApiError>>,
     ) {
-        self.start_reasoning(tx_event).await;
-        self.reasoning.push_str(&thinking);
+        self.start_reasoning(index, tx_event).await;
+        if let Some(OpenBlock::Thinking(block)) = self.blocks.get_mut(&index) {
+            block.text.push_str(&thinking);
+        }
         let _ = tx_event
             .send(Ok(ResponseEvent::ReasoningContentDelta {
                 delta: thinking,
@@ -365,29 +469,34 @@ impl AnthropicStreamState {
             .await;
     }
 
-    async fn emit_redacted_reasoning(
+    async fn push_signature(
         &mut self,
-        data: String,
+        index: usize,
+        signature: String,
         tx_event: &mpsc::Sender<Result<ResponseEvent, ApiError>>,
     ) {
-        if data.is_empty() {
-            return;
+        self.start_reasoning(index, tx_event).await;
+        if let Some(OpenBlock::Thinking(block)) = self.blocks.get_mut(&index) {
+            block.signature.push_str(&signature);
         }
-        self.start_reasoning(tx_event).await;
-        self.redacted_reasoning = Some(data);
     }
 
     async fn emit_text_delta(
         &mut self,
+        index: usize,
         text: String,
         tx_event: &mpsc::Sender<Result<ResponseEvent, ApiError>>,
     ) {
-        let id = self
-            .content_id
-            .get_or_insert_with(|| ResponseItemId::with_suffix("msg", uuid::Uuid::new_v4()))
-            .clone();
-        if !self.content_started {
-            self.content_started = true;
+        let Some(OpenBlock::Text(block)) = self.blocks.get_mut(&index) else {
+            return;
+        };
+        let announce = block.id.is_none().then(|| {
+            let id = ResponseItemId::with_suffix("msg", uuid::Uuid::new_v4());
+            block.id = Some(id.clone());
+            id
+        });
+        block.text.push_str(&text);
+        if let Some(id) = announce {
             let _ = tx_event
                 .send(Ok(ResponseEvent::OutputItemAdded(ResponseItem::Message {
                     encrypted_content: None,
@@ -400,7 +509,6 @@ impl AnthropicStreamState {
                 })))
                 .await;
         }
-        self.content.push_str(&text);
         let _ = tx_event
             .send(Ok(ResponseEvent::OutputTextDelta(text)))
             .await;
@@ -411,7 +519,7 @@ impl AnthropicStreamState {
         index: usize,
         tx_event: &mpsc::Sender<Result<ResponseEvent, ApiError>>,
     ) {
-        let Some(state) = self.tool_calls.get_mut(&index) else {
+        let Some(OpenBlock::Tool(state)) = self.blocks.get_mut(&index) else {
             return;
         };
         if state.started {
@@ -422,6 +530,7 @@ impl AnthropicStreamState {
         };
         state.started = true;
         let call_id = state.id.clone().unwrap_or_default();
+        let namespace = state.namespace.clone();
         let _ = tx_event
             .send(Ok(ResponseEvent::OutputItemAdded(
                 ResponseItem::FunctionCall {
@@ -429,7 +538,7 @@ impl AnthropicStreamState {
                     status: None,
                     id: None,
                     name,
-                    namespace: state.namespace.clone(),
+                    namespace,
                     arguments: String::new(),
                     encrypted_function_args: None,
                     call_id,
@@ -444,7 +553,7 @@ impl AnthropicStreamState {
         index: usize,
         tx_event: &mpsc::Sender<Result<ResponseEvent, ApiError>>,
     ) {
-        let Some(state) = self.tool_calls.get_mut(&index) else {
+        let Some(OpenBlock::Tool(state)) = self.blocks.get_mut(&index) else {
             return;
         };
         if !state.started || state.emitted_argument_bytes >= state.arguments.len() {
@@ -465,101 +574,103 @@ impl AnthropicStreamState {
             .await;
     }
 
-    async fn finish_items(
+    /// Emits the block at `index` as a finished item.
+    async fn finish_block(
         &mut self,
+        index: usize,
         tx_event: &mpsc::Sender<Result<ResponseEvent, ApiError>>,
     ) -> Result<(), ApiError> {
-        if self.reasoning_started {
-            let redacted_reasoning = self.redacted_reasoning.take();
-            let content = redacted_reasoning.is_none().then(|| {
-                vec![ReasoningItemContent::ReasoningText {
-                    text: std::mem::take(&mut self.reasoning),
-                }]
-            });
-            let encrypted_content = redacted_reasoning.or_else(|| {
-                (!self.reasoning_signature.is_empty())
-                    .then(|| std::mem::take(&mut self.reasoning_signature))
-            });
-            let _ = tx_event
-                .send(Ok(ResponseEvent::OutputItemDone(ResponseItem::Reasoning {
-                    id: Some(reasoning_id()),
+        let Some(block) = self.blocks.remove(&index) else {
+            return Ok(());
+        };
+        let item = match block {
+            OpenBlock::Text(TextBlock { id: None, .. })
+            | OpenBlock::Thinking(ThinkingBlock { started: false, .. }) => return Ok(()),
+            OpenBlock::Text(TextBlock { id: Some(id), text }) => ResponseItem::Message {
+                encrypted_content: None,
+                status: None,
+                id: Some(id),
+                role: "assistant".to_string(),
+                content: vec![ContentItem::OutputText {
+                    text,
+                    annotations: None,
+                    logprobs: None,
+                }],
+                phase: None,
+                internal_chat_message_metadata_passthrough: None,
+            },
+            OpenBlock::Thinking(ThinkingBlock {
+                text,
+                signature,
+                redacted,
+                ..
+            }) => {
+                let content = redacted
+                    .is_none()
+                    .then(|| vec![ReasoningItemContent::ReasoningText { text }]);
+                let encrypted_content =
+                    redacted.or_else(|| (!signature.is_empty()).then_some(signature));
+                ResponseItem::Reasoning {
+                    id: Some(reasoning_id(index)),
                     summary: Vec::new(),
                     content,
                     encrypted_content,
                     internal_chat_message_metadata_passthrough: None,
-                })))
-                .await;
-            self.reasoning_started = false;
-        }
-
-        if !self.content.is_empty() {
-            let _ = tx_event
-                .send(Ok(ResponseEvent::OutputItemDone(ResponseItem::Message {
+                }
+            }
+            OpenBlock::Tool(tool_call) => {
+                let Some(name) = tool_call.name else {
+                    return Err(ApiError::Stream(
+                        "Anthropic tool call missing function name".to_string(),
+                    ));
+                };
+                let call_id = tool_call.id.unwrap_or_default();
+                let arguments = if tool_call.arguments.is_empty() {
+                    "{}".to_string()
+                } else {
+                    tool_call.arguments
+                };
+                if let Err(message) = parse_anthropic_tool_arguments(&arguments) {
+                    let error_call_id = if call_id.is_empty() {
+                        format!("anthropic_tool_{index}")
+                    } else {
+                        call_id
+                    };
+                    return Err(ApiError::InvalidToolArguments(Box::new(
+                        InvalidToolArgumentsError {
+                            tool_name: name,
+                            namespace: tool_call.namespace,
+                            call_id: error_call_id,
+                            argument_bytes: arguments.len(),
+                            message,
+                        },
+                    )));
+                }
+                self.completed_tool_calls = true;
+                ResponseItem::FunctionCall {
                     encrypted_content: None,
                     status: None,
-                    id: self.content_id.take(),
-                    role: "assistant".to_string(),
-                    content: vec![ContentItem::OutputText {
-                        text: std::mem::take(&mut self.content),
-                        annotations: None,
-                        logprobs: None,
-                    }],
-                    phase: None,
+                    id: None,
+                    name,
+                    namespace: tool_call.namespace,
+                    arguments,
+                    encrypted_function_args: None,
+                    call_id,
                     internal_chat_message_metadata_passthrough: None,
-                })))
-                .await;
-            self.content_started = false;
-        }
-
-        let tool_calls = std::mem::take(&mut self.tool_calls);
-        self.completed_tool_calls = !tool_calls.is_empty();
-        let mut completed_tool_calls = Vec::with_capacity(tool_calls.len());
-        for (index, tool_call) in tool_calls {
-            let Some(name) = tool_call.name else {
-                return Err(ApiError::Stream(
-                    "Anthropic tool call missing function name".to_string(),
-                ));
-            };
-            let call_id = tool_call.id.unwrap_or_default();
-            let arguments = if tool_call.arguments.is_empty() {
-                "{}".to_string()
-            } else {
-                tool_call.arguments
-            };
-            if let Err(message) = parse_anthropic_tool_arguments(&arguments) {
-                let error_call_id = if call_id.is_empty() {
-                    format!("anthropic_tool_{index}")
-                } else {
-                    call_id
-                };
-                return Err(ApiError::InvalidToolArguments(Box::new(
-                    InvalidToolArgumentsError {
-                        tool_name: name,
-                        namespace: tool_call.namespace,
-                        call_id: error_call_id,
-                        argument_bytes: arguments.len(),
-                        message,
-                    },
-                )));
+                }
             }
-            completed_tool_calls.push((name, tool_call.namespace, call_id, arguments));
-        }
-        for (name, namespace, call_id, arguments) in completed_tool_calls {
-            let _ = tx_event
-                .send(Ok(ResponseEvent::OutputItemDone(
-                    ResponseItem::FunctionCall {
-                        encrypted_content: None,
-                        status: None,
-                        id: None,
-                        name,
-                        namespace,
-                        arguments,
-                        encrypted_function_args: None,
-                        call_id,
-                        internal_chat_message_metadata_passthrough: None,
-                    },
-                )))
-                .await;
+        };
+        let _ = tx_event.send(Ok(ResponseEvent::OutputItemDone(item))).await;
+        Ok(())
+    }
+
+    /// Finishes blocks a provider never stopped, in message order.
+    async fn finish_items(
+        &mut self,
+        tx_event: &mpsc::Sender<Result<ResponseEvent, ApiError>>,
+    ) -> Result<(), ApiError> {
+        while let Some(index) = self.blocks.keys().next().copied() {
+            self.finish_block(index, tx_event).await?;
         }
         Ok(())
     }
@@ -585,9 +696,9 @@ impl AnthropicStreamState {
     }
 }
 
-fn reasoning_id() -> ResponseItemId {
-    // Anthropic emits at most one thinking block per message.
-    ResponseItemId::with_suffix("rs", "anthropic_reasoning_0")
+/// One reasoning item per thinking block, named after its place in the message.
+fn reasoning_id(index: usize) -> ResponseItemId {
+    ResponseItemId::with_suffix("rs", format!("anthropic_reasoning_{index}"))
 }
 
 pub async fn process_anthropic_sse(
@@ -843,6 +954,105 @@ mod tests {
             &events[4],
             ResponseEvent::Completed { response_id, end_turn, .. }
                 if response_id == "msg-1" && end_turn == &Some(true)
+        );
+    }
+
+    #[tokio::test]
+    async fn interleaved_thinking_blocks_become_ordered_items() {
+        let events = run_anthropic_sse(vec![
+            json!({
+                "type": "message_start",
+                "message": {"id": "msg-1", "usage": {"input_tokens": 1, "output_tokens": 1}}
+            }),
+            json!({"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}}),
+            json!({"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "plan"}}),
+            json!({"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": "sig-1"}}),
+            json!({"type": "content_block_stop", "index": 0}),
+            json!({"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": ""}}),
+            json!({"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "Reading the files."}}),
+            json!({"type": "content_block_stop", "index": 1}),
+            json!({"type": "content_block_start", "index": 2, "content_block": {"type": "thinking", "thinking": "", "signature": ""}}),
+            json!({"type": "content_block_delta", "index": 2, "delta": {"type": "thinking_delta", "thinking": "which file"}}),
+            json!({"type": "content_block_delta", "index": 2, "delta": {"type": "signature_delta", "signature": "sig-2"}}),
+            json!({"type": "content_block_stop", "index": 2}),
+            json!({"type": "content_block_start", "index": 3, "content_block": {"type": "tool_use", "id": "toolu-1", "name": "shell", "input": {}}}),
+            json!({"type": "content_block_delta", "index": 3, "delta": {"type": "input_json_delta", "partial_json": "{\"cmd\":\"ls\"}"}}),
+            json!({"type": "content_block_stop", "index": 3}),
+            json!({"type": "message_delta", "delta": {"stop_reason": "tool_use"}, "usage": {"output_tokens": 9}}),
+            json!({"type": "message_stop"}),
+        ])
+        .await;
+
+        // Each block is announced, streamed and finished before the next one starts.
+        let lifecycle: Vec<String> = events
+            .iter()
+            .filter_map(|event| match event {
+                ResponseEvent::OutputItemAdded(ResponseItem::Reasoning { id, .. }) => {
+                    Some(format!("added {}", id.as_ref().unwrap().as_str()))
+                }
+                ResponseEvent::OutputItemDone(ResponseItem::Reasoning {
+                    id,
+                    content,
+                    encrypted_content,
+                    ..
+                }) => Some(format!(
+                    "done {} {:?} {}",
+                    id.as_ref().unwrap().as_str(),
+                    content,
+                    encrypted_content.as_deref().unwrap_or("-")
+                )),
+                ResponseEvent::OutputItemAdded(ResponseItem::Message { .. }) => {
+                    Some("added message".to_string())
+                }
+                ResponseEvent::OutputItemDone(ResponseItem::Message { content, .. }) => {
+                    Some(format!("done message {content:?}"))
+                }
+                ResponseEvent::OutputItemAdded(ResponseItem::FunctionCall { .. }) => {
+                    Some("added tool".to_string())
+                }
+                ResponseEvent::OutputItemDone(ResponseItem::FunctionCall { arguments, .. }) => {
+                    Some(format!("done tool {arguments}"))
+                }
+                _ => None,
+            })
+            .collect();
+        let text = |text: &str| {
+            vec![ReasoningItemContent::ReasoningText {
+                text: text.to_string(),
+            }]
+        };
+        assert_eq!(
+            lifecycle,
+            vec![
+                "added rs_anthropic_reasoning_0".to_string(),
+                format!(
+                    "done rs_anthropic_reasoning_0 {:?} sig-1",
+                    Some(text("plan"))
+                ),
+                "added message".to_string(),
+                format!(
+                    "done message {:?}",
+                    vec![ContentItem::OutputText {
+                        annotations: None,
+                        logprobs: None,
+                        text: "Reading the files.".to_string(),
+                    }]
+                ),
+                "added rs_anthropic_reasoning_2".to_string(),
+                format!(
+                    "done rs_anthropic_reasoning_2 {:?} sig-2",
+                    Some(text("which file"))
+                ),
+                "added tool".to_string(),
+                "done tool {\"cmd\":\"ls\"}".to_string(),
+            ]
+        );
+        assert_matches!(
+            events.last(),
+            Some(ResponseEvent::Completed {
+                end_turn: Some(false),
+                ..
+            })
         );
     }
 
