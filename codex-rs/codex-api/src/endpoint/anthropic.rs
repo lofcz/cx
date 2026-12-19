@@ -668,9 +668,42 @@ fn anthropic_messages_from_items(
     let mut invalid_tool_call_ids = HashSet::new();
     let mut unmatched_tool_calls: HashSet<String> = HashSet::new();
 
+    // Instructions before the first turn form the system prompt. One that arrives later stays
+    // where it arrived: moving it into `system` would change the prefix every earlier thinking
+    // block was signed against and discard the prompt cache.
+    let mut conversation_started = false;
+
     for item in items {
+        let instruction = matches!(
+            &item,
+            ResponseItem::Message { role, .. } if role == "system" || role == "developer"
+        );
+        let compaction = matches!(
+            &item,
+            ResponseItem::Compaction { .. } | ResponseItem::ContextCompaction { .. }
+        );
+        let late_instruction = instruction && conversation_started;
+        if !instruction && !compaction {
+            conversation_started = true;
+        }
         match item {
             ResponseItem::Message { role, content, .. } => match role.as_str() {
+                "system" | "developer" if late_instruction => {
+                    flush_message_boundary(
+                        &mut messages,
+                        &mut pending_assistant_content,
+                        &mut pending_tool_results,
+                        &mut invalid_tool_calls,
+                        &mut unmatched_tool_calls,
+                    );
+                    let blocks = anthropic_content_from_items(content).blocks;
+                    if !blocks.is_empty() {
+                        messages.push(AnthropicMessage {
+                            role: AnthropicRole::User,
+                            content: blocks,
+                        });
+                    }
+                }
                 "system" | "developer" => {
                     flush_message_boundary(
                         &mut messages,
@@ -2585,6 +2618,70 @@ mod tests {
         assert_eq!(image["source"]["type"], "base64");
         assert_eq!(image["source"]["media_type"], "image/png");
         assert_eq!(image["source"]["data"], "iVBORw0KGgo=");
+    }
+
+    #[test]
+    fn instructions_arriving_mid_conversation_stay_in_place() {
+        let message = |role: &str, text: &str| ResponseItem::Message {
+            encrypted_content: None,
+            status: None,
+            id: None,
+            role: role.to_string(),
+            content: vec![if role == "assistant" {
+                ContentItem::OutputText {
+                    annotations: None,
+                    logprobs: None,
+                    text: text.to_string(),
+                }
+            } else {
+                ContentItem::InputText {
+                    text: text.to_string(),
+                }
+            }],
+            phase: None,
+            internal_chat_message_metadata_passthrough: None,
+        };
+        let body = body_from(request(
+            vec![
+                message("developer", "skills"),
+                message("user", "Run it."),
+                message("assistant", "Running."),
+                message(
+                    "developer",
+                    "<command_sessions>running 7</command_sessions>",
+                ),
+                message("user", "And then?"),
+            ],
+            Vec::new(),
+        ));
+
+        let system: Vec<_> = body["system"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|block| block["text"].as_str().unwrap())
+            .collect();
+        assert_eq!(system, vec!["system prompt", "skills"]);
+        let turns: Vec<_> = body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|message| {
+                (
+                    message["role"].as_str().unwrap(),
+                    message["content"][0]["text"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            turns,
+            vec![
+                ("user", "Run it."),
+                ("assistant", "Running."),
+                ("user", "<command_sessions>running 7</command_sessions>"),
+                ("user", "And then?"),
+            ]
+        );
     }
 
     #[test]
