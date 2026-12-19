@@ -127,6 +127,22 @@ async fn handle_spawn_agent(
         .map(str::trim)
         .filter(|role| !role.is_empty());
 
+    if let Some(count) = args.requested_subagents {
+        if matches!(
+            turn.session_source,
+            codex_protocol::protocol::SessionSource::SubAgent(_)
+        ) {
+            return Err(FunctionCallError::RespondToModel(
+                "Only the lead can request more subagent slots.".into(),
+            ));
+        }
+        session
+            .services
+            .local_agent_runtime
+            .request_subagent_capacity(&turn.config, count.get())
+            .map_err(FunctionCallError::RespondToModel)?;
+    }
+
     let spawned = crate::thread_spawn::spawn(
         &session,
         &step_context,
@@ -217,6 +233,7 @@ struct SpawnAgentArgs {
     service_tier: Option<String>,
     #[serde(default, deserialize_with = "deserialize_environment_ids")]
     environment_ids: Option<Vec<String>>,
+    requested_subagents: Option<NonZeroUsize>,
     fork_turns: Option<String>,
     fork_context: Option<bool>,
 }
