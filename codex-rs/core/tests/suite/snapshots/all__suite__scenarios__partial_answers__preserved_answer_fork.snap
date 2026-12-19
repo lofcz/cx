@@ -6,13 +6,13 @@ Scenario: A worker inherits the parent prefix, then receives its own window hint
 
 ## Window 1
 -- request 1 (turn) --
-00:additional_tools/developer (2; hash=9f015d9169a53a34):
-        - namespace/functions; hash=4dceb154f7651933
+00:additional_tools/developer (2; hash=647bb4b5dc9fbba7):
+        - namespace/functions; hash=ee3a32feb4f04b44
           - custom/exec
           - function/wait
           - function/new_context
           - function/list_agent_models
-        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=645db8205fba8c86
+        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=0fedd908bc854590
           - function/followup_task
           - function/interrupt_agent
           - function/list_agents
@@ -64,13 +64,13 @@ Scenario: A worker inherits the parent prefix, then receives its own window hint
 
 ## Window 2 (after request 3: input diverged at item 13)
 -- request 4 (turn) --
-00:additional_tools/developer (2; hash=9f015d9169a53a34):
-        - namespace/functions; hash=4dceb154f7651933
+00:additional_tools/developer (2; hash=647bb4b5dc9fbba7):
+        - namespace/functions; hash=ee3a32feb4f04b44
           - custom/exec
           - function/wait
           - function/new_context
           - function/list_agent_models
-        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=645db8205fba8c86
+        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=0fedd908bc854590
           - function/followup_task
           - function/interrupt_agent
           - function/list_agents

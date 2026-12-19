@@ -65,6 +65,25 @@ async fn confirmation(test: &TestCodex) -> ElicitationRequestEvent {
     .await
 }
 
+#[test_case::test_case("", "Review 20 files.", 8; "default includes lead")]
+#[test_case::test_case("", "Use 20 subagents.", 21; "requested workers plus lead")]
+#[test_case::test_case(ORIGINAL, "Use 20 subagents.", 4; "configured limit wins")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn requested_worker_count_reaches_the_model(
+    config: &str,
+    prompt: &str,
+    total: usize,
+) -> Result<()> {
+    skip_if_no_network!(Ok(()));
+    let (server, test) = settings_session_with_config(config).await?;
+    let mock = core_test_support::responses::mount_sse_once(&server, sse_completed("done")).await;
+    test.submit_text_turn(prompt).await?;
+    let request = mock.single_request();
+    assert!(request.body_contains_text(&format!("There are {total} available concurrency slots")));
+    assert!(!request.body_contains_text("requested_subagents"));
+    Ok(())
+}
+
 #[test_case::test_case("", false; "tools off")]
 #[test_case::test_case(
     r#"
