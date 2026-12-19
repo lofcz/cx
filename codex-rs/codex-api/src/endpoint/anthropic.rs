@@ -2,6 +2,7 @@ use crate::auth::SharedAuthProvider;
 use crate::common::Reasoning;
 use crate::common::ResponseStream;
 use crate::common::ResponsesApiRequest;
+use crate::common::TextFormat;
 use crate::endpoint::session::EndpointSession;
 use crate::error::ApiError;
 use crate::provider::Provider;
@@ -234,10 +235,21 @@ enum AnthropicToolChoice {
     Tool { name: String },
 }
 
-/// Controls Anthropic reasoning strength through `output_config.effort`.
+/// Controls Anthropic reasoning strength through `output_config.effort` and the shape of the
+/// final answer through `output_config.format` (structured outputs).
 #[derive(Debug, Serialize)]
 struct AnthropicOutputConfig {
-    effort: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    effort: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    format: Option<AnthropicOutputFormat>,
+}
+
+#[derive(Debug, Serialize)]
+struct AnthropicOutputFormat {
+    #[serde(rename = "type")]
+    format_type: &'static str,
+    schema: Value,
 }
 
 #[derive(Debug, Deserialize)]
@@ -488,7 +500,10 @@ fn anthropic_body_from_responses_request(
         tool_choice: has_tools
             .then(|| anthropic_tool_choice(&request.tool_choice))
             .flatten(),
-        output_config: anthropic_output_config(request.reasoning.as_ref()),
+        output_config: anthropic_output_config(
+            request.reasoning.as_ref(),
+            request.text.as_ref().and_then(|text| text.format.as_ref()),
+        ),
         metadata,
     };
     apply_cache_breakpoints(&mut request);
@@ -501,23 +516,133 @@ fn anthropic_body_from_responses_request(
     })
 }
 
-/// Maps Codex reasoning effort to Anthropic's `output_config.effort`.
+/// Maps Codex reasoning effort to Anthropic's `output_config.effort` and a Responses API JSON
+/// schema (`--output-schema`) to `output_config.format`.
 ///
 /// Thinking itself is left to the model or compatible provider default. The legacy manual
 /// `thinking: { type: "enabled", budget_tokens }` shape is rejected by newer Anthropic models
 /// and unsupported by some compatible providers. Providers that need an explicit thinking block
 /// can still set one through `extra_body`.
-fn anthropic_output_config(reasoning: Option<&Reasoning>) -> Option<AnthropicOutputConfig> {
-    let effort = match reasoning.and_then(|reasoning| reasoning.effort.as_ref())? {
-        ReasoningEffort::None => return None,
-        ReasoningEffort::Minimal | ReasoningEffort::Low => "low",
-        ReasoningEffort::Medium => "medium",
-        ReasoningEffort::High => "high",
-        ReasoningEffort::XHigh => "xhigh",
-        ReasoningEffort::Max | ReasoningEffort::Ultra | ReasoningEffort::Persistent => "max",
-        ReasoningEffort::Custom(_) => return None,
-    };
-    Some(AnthropicOutputConfig { effort })
+fn anthropic_output_config(
+    reasoning: Option<&Reasoning>,
+    format: Option<&TextFormat>,
+) -> Option<AnthropicOutputConfig> {
+    let effort = reasoning
+        .and_then(|reasoning| reasoning.effort.as_ref())
+        .and_then(|effort| match effort {
+            ReasoningEffort::None | ReasoningEffort::Custom(_) => None,
+            ReasoningEffort::Minimal | ReasoningEffort::Low => Some("low"),
+            ReasoningEffort::Medium => Some("medium"),
+            ReasoningEffort::High => Some("high"),
+            ReasoningEffort::XHigh => Some("xhigh"),
+            ReasoningEffort::Max | ReasoningEffort::Ultra | ReasoningEffort::Persistent => {
+                Some("max")
+            }
+        });
+    let format = format.map(|format| AnthropicOutputFormat {
+        format_type: "json_schema",
+        schema: anthropic_output_schema(&format.schema),
+    });
+    (effort.is_some() || format.is_some()).then_some(AnthropicOutputConfig { effort, format })
+}
+
+/// Keywords structured outputs reject with a 400.
+const UNSUPPORTED_SCHEMA_CONSTRAINTS: &[&str] = &[
+    "minimum",
+    "maximum",
+    "exclusiveMinimum",
+    "exclusiveMaximum",
+    "multipleOf",
+    "minLength",
+    "maxLength",
+    "maxItems",
+    "uniqueItems",
+    "minProperties",
+    "maxProperties",
+];
+const SUPPORTED_STRING_FORMATS: &[&str] = &[
+    "date-time",
+    "time",
+    "date",
+    "duration",
+    "email",
+    "hostname",
+    "uri",
+    "ipv4",
+    "ipv6",
+    "uuid",
+];
+
+/// Prepares a JSON schema for Anthropic structured outputs the way the official SDK helpers
+/// do: unsupported constraints move into the field's description, every object is closed with
+/// `additionalProperties: false`, and only supported string formats remain.
+fn anthropic_output_schema(schema: &Value) -> Value {
+    let mut schema = schema.clone();
+    if let Some(object) = schema.as_object_mut() {
+        object.remove("$schema");
+    }
+    close_output_schema(&mut schema);
+    schema
+}
+
+fn close_output_schema(schema: &mut Value) {
+    match schema {
+        Value::Array(schemas) => schemas.iter_mut().for_each(close_output_schema),
+        Value::Object(object) => {
+            let mut moved = serde_json::Map::new();
+            for key in UNSUPPORTED_SCHEMA_CONSTRAINTS {
+                if let Some(value) = object.remove(*key) {
+                    moved.insert((*key).to_string(), value);
+                }
+            }
+            if object
+                .get("minItems")
+                .and_then(Value::as_u64)
+                .is_some_and(|min| min > 1)
+                && let Some(value) = object.remove("minItems")
+            {
+                moved.insert("minItems".to_string(), value);
+            }
+            if object
+                .get("format")
+                .and_then(Value::as_str)
+                .is_some_and(|format| !SUPPORTED_STRING_FORMATS.contains(&format))
+                && let Some(value) = object.remove("format")
+            {
+                moved.insert("format".to_string(), value);
+            }
+            if !moved.is_empty() {
+                let note = Value::Object(moved).to_string();
+                let description = match object.get("description").and_then(Value::as_str) {
+                    Some(description) if !description.is_empty() => {
+                        format!("{description}\n\n{note}")
+                    }
+                    _ => note,
+                };
+                object.insert("description".to_string(), Value::String(description));
+            }
+            let is_object = object.contains_key("properties")
+                || match object.get("type") {
+                    Some(Value::String(kind)) => kind == "object",
+                    Some(Value::Array(kinds)) => kinds.iter().any(|kind| kind == "object"),
+                    _ => false,
+                };
+            if is_object {
+                object.insert("additionalProperties".to_string(), Value::Bool(false));
+            }
+            for key in ["properties", "$defs", "definitions"] {
+                if let Some(Value::Object(children)) = object.get_mut(key) {
+                    children.values_mut().for_each(close_output_schema);
+                }
+            }
+            for key in ["items", "prefixItems", "anyOf", "allOf"] {
+                if let Some(child) = object.get_mut(key) {
+                    close_output_schema(child);
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 fn anthropic_tool_choice(tool_choice: &str) -> Option<AnthropicToolChoice> {
@@ -2460,6 +2585,90 @@ mod tests {
         assert_eq!(image["source"]["type"], "base64");
         assert_eq!(image["source"]["media_type"], "image/png");
         assert_eq!(image["source"]["data"], "iVBORw0KGgo=");
+    }
+
+    #[test]
+    fn output_schema_becomes_structured_output_format() {
+        let mut request = request(
+            vec![ResponseItem::Message {
+                encrypted_content: None,
+                status: None,
+                id: None,
+                role: "user".to_string(),
+                content: vec![ContentItem::InputText {
+                    text: "Review it.".to_string(),
+                }],
+                phase: None,
+                internal_chat_message_metadata_passthrough: None,
+            }],
+            Vec::new(),
+        );
+        request.reasoning = Some(Reasoning {
+            effort: Some(ReasoningEffort::Medium),
+            summary: None,
+            context: None,
+        });
+        request.text = Some(crate::common::TextControls {
+            verbosity: None,
+            format: Some(TextFormat {
+                r#type: crate::common::TextFormatType::JsonSchema,
+                strict: true,
+                name: "codex_output_schema".to_string(),
+                schema: serde_json::json!({
+                    "$schema": "https://json-schema.org/draft/2020-12/schema",
+                    "type": "object",
+                    "properties": {
+                        "prompt": {"type": "string", "minLength": 20, "maxLength": 210, "description": "Opening question"},
+                        "steps": {
+                            "type": "array",
+                            "minItems": 3,
+                            "items": {"type": "object", "properties": {"text": {"type": "string", "format": "markdown"}}, "required": ["text"]}
+                        },
+                        "at": {"type": "string", "format": "date-time"}
+                    },
+                    "required": ["prompt", "steps", "at"]
+                }),
+            }),
+        });
+
+        let body = body_from(request);
+        assert_eq!(body["output_config"]["effort"], "medium");
+        let prompt_description = body["output_config"]["format"]["schema"]["properties"]["prompt"]
+            ["description"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let (prefix, note) = prompt_description.split_once("\n\n").unwrap();
+        assert_eq!(prefix, "Opening question");
+        assert_eq!(
+            serde_json::from_str::<Value>(note).unwrap(),
+            serde_json::json!({"minLength": 20, "maxLength": 210})
+        );
+        assert_eq!(
+            body["output_config"]["format"],
+            serde_json::json!({
+                "type": "json_schema",
+                "schema": {
+                    "type": "object",
+                    "properties": {
+                        "prompt": {"type": "string", "description": prompt_description},
+                        "steps": {
+                            "type": "array",
+                            "description": "{\"minItems\":3}",
+                            "items": {
+                                "type": "object",
+                                "properties": {"text": {"type": "string", "description": "{\"format\":\"markdown\"}"}},
+                                "required": ["text"],
+                                "additionalProperties": false
+                            }
+                        },
+                        "at": {"type": "string", "format": "date-time"}
+                    },
+                    "required": ["prompt", "steps", "at"],
+                    "additionalProperties": false
+                }
+            })
+        );
     }
 
     #[test]
