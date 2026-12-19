@@ -205,6 +205,32 @@ pub(crate) async fn run_hooks_and_record_input_entries(
             blocked_input = true;
             record_additional_contexts(sess, turn_context, hook_outcome.additional_contexts).await;
         } else {
+            // Keep the reserved collaboration tools unchanged. Only direct, accepted
+            // input to the lead can expand the default shared worker budget.
+            if !interrupted
+                && turn_context.multi_agent_version.uses_v2_runtime()
+                && !matches!(
+                    turn_context.session_source,
+                    codex_protocol::protocol::SessionSource::SubAgent(_)
+                )
+                && let TurnInput::UserInput {
+                    content, metadata, ..
+                } = input_item.as_ref()
+                && metadata.origin.is_user()
+                && let Some(count) = content
+                    .iter()
+                    .filter_map(|item| match item {
+                        ResolvedUserInput::Text { text, .. } => requested_subagent_count(text),
+                        _ => None,
+                    })
+                    .max()
+            {
+                // A configured limit is authoritative. The role hint still reports it.
+                let _ = sess
+                    .services
+                    .local_agent_runtime
+                    .request_subagent_capacity(&turn_context.config, count);
+            }
             if let Some(context) = additional_context {
                 record_delivered_additional_context(sess, turn_context, model_info, context).await;
             } else if !interrupted {
@@ -424,4 +450,35 @@ pub(super) fn unsupported_uploaded_audio_error() -> CodexErr {
     CodexErr::UnsupportedOperation(
         "The selected model does not support uploaded audio. Choose an audio-capable model or remove the attachment.".to_string(),
     )
+}
+
+fn requested_subagent_count(text: &str) -> Option<usize> {
+    static COUNT: std::sync::LazyLock<regex_lite::Regex> = std::sync::LazyLock::new(|| {
+        regex_lite::Regex::new(
+            r"(?i)\b([1-9][0-9]*)\s+(?:(?:parallel|concurrent|simultaneous)\s+)?(?:sub[- ]?)?agents?\b",
+        )
+        .expect("valid subagent count pattern")
+    });
+    COUNT
+        .captures_iter(text)
+        .filter_map(|m| m[1].parse().ok())
+        .max()
+}
+
+#[test]
+fn explicit_subagent_counts_are_separate_from_task_counts() {
+    assert_eq!(requested_subagent_count("Spawn 20 subagents."), Some(20));
+    assert_eq!(
+        requested_subagent_count("Use 12 parallel sub-agents"),
+        Some(12)
+    );
+    assert_eq!(
+        requested_subagent_count("Use 24 AGENTS for 50 tasks"),
+        Some(24)
+    );
+    assert_eq!(
+        requested_subagent_count("Split 20 files between subagents"),
+        None
+    );
+    assert_eq!(requested_subagent_count("Use 0 subagents"), None);
 }
