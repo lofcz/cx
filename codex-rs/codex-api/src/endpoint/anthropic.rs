@@ -918,17 +918,11 @@ fn flush_pending_assistant_content(
             unmatched_tool_calls.insert(id.clone());
         }
     }
-    let (thinking, other): (Vec<_>, Vec<_>) = content.into_iter().partition(|block| {
-        matches!(
-            block,
-            AnthropicContentBlock::Thinking { .. } | AnthropicContentBlock::RedactedThinking { .. }
-        )
-    });
-    let mut sorted = thinking;
-    sorted.extend(other);
+    // Replay blocks in the order the model produced them. A thinking block's signature is
+    // bound to everything that preceded it, text and earlier thinking included.
     messages.push(AnthropicMessage {
         role: AnthropicRole::Assistant,
-        content: sorted,
+        content,
     });
 }
 
@@ -2469,9 +2463,19 @@ mod tests {
     }
 
     #[test]
-    fn thinking_blocks_are_reordered_before_text() {
+    fn interleaved_thinking_replays_in_produced_order() {
+        let thinking = |text: &str, signature: &str| ResponseItem::Reasoning {
+            id: None,
+            summary: Vec::new(),
+            content: Some(vec![ReasoningItemContent::ReasoningText {
+                text: text.to_string(),
+            }]),
+            encrypted_content: Some(signature.to_string()),
+            internal_chat_message_metadata_passthrough: None,
+        };
         let body = body_from(request(
             vec![
+                thinking("plan", "sig-1"),
                 ResponseItem::Message {
                     encrypted_content: None,
                     status: None,
@@ -2480,19 +2484,30 @@ mod tests {
                     content: vec![ContentItem::OutputText {
                         annotations: None,
                         logprobs: None,
-                        text: "text first".to_string(),
+                        text: "Reading the files.".to_string(),
                     }],
                     phase: None,
                     internal_chat_message_metadata_passthrough: None,
                 },
-                ResponseItem::Reasoning {
-                    id: None,
-                    summary: Vec::new(),
-                    content: Some(vec![ReasoningItemContent::ReasoningText {
-                        text: "thinking".to_string(),
-                    }]),
+                thinking("which file", "sig-2"),
+                ResponseItem::FunctionCall {
                     encrypted_content: None,
+                    status: None,
+                    id: None,
+                    name: "shell".to_string(),
+                    namespace: None,
+                    arguments: "{}".to_string(),
+                    encrypted_function_args: None,
+                    call_id: "toolu-1".to_string(),
                     internal_chat_message_metadata_passthrough: None,
+                },
+                ResponseItem::FunctionCallOutput {
+                    call_id: Some("toolu-1".to_string()),
+                    name: None,
+                    namespace: None,
+                    output: FunctionCallOutputPayload::from_text("ok".to_string()),
+                    internal_chat_message_metadata_passthrough: None,
+                    id: None,
                 },
             ],
             Vec::new(),
@@ -2500,8 +2515,24 @@ mod tests {
 
         let messages = body["messages"].as_array().unwrap();
         let content = messages[0]["content"].as_array().unwrap();
-        assert_eq!(content[0]["type"], "thinking");
-        assert_eq!(content[1]["type"], "text");
+        let shape: Vec<_> = content
+            .iter()
+            .map(|block| {
+                (
+                    block["type"].as_str().unwrap().to_string(),
+                    block["signature"].as_str().map(str::to_string),
+                )
+            })
+            .collect();
+        assert_eq!(
+            shape,
+            vec![
+                ("thinking".to_string(), Some("sig-1".to_string())),
+                ("text".to_string(), None),
+                ("thinking".to_string(), Some("sig-2".to_string())),
+                ("tool_use".to_string(), None),
+            ]
+        );
     }
 
     #[test]
