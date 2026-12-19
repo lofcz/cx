@@ -14,7 +14,7 @@ Scenario: Astra continues after new user input yields a running code cell, then 
           - function/list_agent_models
         - namespace/clock: Tools for reading and waiting on time.; hash=f402e8c5e9b5e317
           - function/sleep
-        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=0fedd908bc854590
+        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=645db8205fba8c86
           - function/followup_task
           - function/interrupt_agent
           - function/list_agents
@@ -76,7 +76,7 @@ Scenario: Astra continues after new user input yields a running code cell, then 
 
     When calling `wait_agent`, prefer longer waits (minutes) to avoid busy polling.
 
-    There are 4 available concurrency slots, meaning that up to 4 agents can be active at once, including you.
+    There are 8 available concurrency slots, meaning that up to 8 agents can be active at once, including you.
 
     Full-history forks (`fork_turns` omitted or `"all"`) inherit the parent model and reasoning effort and d... so, set `fork_turns` to `"none"`.</multi_agent_role> [hash=d5928243dc643bcc]
 04:message/developer:
