@@ -702,6 +702,71 @@ async fn on_event_updates_status_from_shutdown_complete() {
 }
 
 #[tokio::test]
+async fn requested_subagent_capacity_expands_execution_and_residency() {
+    let harness = AgentControlHarness::new().await;
+    let control = &harness.control;
+    let runtime = &control.runtime;
+    let config = &harness.config;
+    runtime
+        .agent_execution_limiter
+        .initialize(/*max_threads*/ 7);
+    runtime.request_subagent_capacity(config, 20).unwrap();
+    runtime.request_subagent_capacity(config, 10).unwrap();
+
+    let state = runtime.upgrade().unwrap();
+    let membership = runtime.admit_start().unwrap();
+    let source = SessionSource::SubAgent(SubAgentSource::Other("worker".to_string()));
+    let mut pending = Vec::new();
+    for _ in 0..20 {
+        control
+            .ensure_execution_capacity(MultiAgentVersion::V2, &source)
+            .unwrap();
+        let guard = control
+            .execution_guard(MultiAgentVersion::V2, &source)
+            .unwrap();
+        let slot = control
+            .reserve_v2_residency_slot(&state, config, &membership, ThreadId::new())
+            .await
+            .unwrap();
+        pending.push((guard, slot));
+    }
+    assert!(
+        control
+            .ensure_execution_capacity(MultiAgentVersion::V3, &source)
+            .is_err()
+    );
+    assert!(
+        control
+            .reserve_v2_residency_slot(&state, config, &membership, ThreadId::new())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn requested_subagent_capacity_respects_explicit_limits() {
+    let harness = AgentControlHarness::new().await;
+    let runtime = &harness.control.runtime;
+    runtime
+        .agent_execution_limiter
+        .initialize(/*max_threads*/ 7);
+    let (_home, configured) = test_config_with_cli_overrides(vec![(
+        "agents.max_concurrent_threads_per_session".to_string(),
+        TomlValue::Integer(7),
+    )])
+    .await;
+    assert!(runtime.request_subagent_capacity(&configured, 20).is_err());
+    assert_eq!(runtime.subagent_limit_override(), None);
+    runtime.set_subagent_limit(12).unwrap();
+    assert!(
+        runtime
+            .request_subagent_capacity(&harness.config, 20)
+            .is_err()
+    );
+    assert_eq!(runtime.subagent_limit_override(), Some(12));
+}
+
+#[tokio::test]
 async fn live_subagent_limit_controls_execution_and_residency_capacity() {
     let mut harness = AgentControlHarness::new().await;
     harness
