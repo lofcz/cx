@@ -48,7 +48,6 @@ fn spawn_agent_tool_v2_requires_task_name() {
             .and_then(|schema| schema.encrypted),
         Some(true)
     );
-    assert!(properties.contains_key("requested_subagents"));
     assert!(properties.contains_key("fork_turns"));
     assert!(!properties.contains_key("items"));
     assert!(!properties.contains_key("fork_context"));
