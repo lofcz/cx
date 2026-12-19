@@ -707,12 +707,6 @@ fn spawn_agent_common_properties_v2(agent_type_description: &str) -> BTreeMap<St
             ))),
         ),
         (
-            "requested_subagents".to_string(),
-            JsonSchema::integer(Some(
-                "Lead only. When the user explicitly requests a number of concurrent subagents above the default, pass that count (excluding the lead) on the first spawn to raise this session's capacity. Omit otherwise. Explicit settings take precedence.".to_string(),
-            )),
-        ),
-        (
             "fork_turns".to_string(),
             JsonSchema::string(Some(
                 "Parent history to inherit. Defaults to `all`; use `none` to start without parent history. Only `all` and `none` are supported.".to_string(),
