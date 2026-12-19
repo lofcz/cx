@@ -21,7 +21,7 @@ Settings:
     - namespace/clock: Tools for reading and waiting on time.; hash=f402e8c5e9b5e317
       - function/sleep
     - function/list_agent_models: List currently available spawn_agent models, descriptions, supported reasoning efforts, defaults,...; args=[]; hash=dbf997f288246fa8
-    - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=0fedd908bc854590
+    - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=645db8205fba8c86
       - function/followup_task
       - function/interrupt_agent
       - function/list_agents

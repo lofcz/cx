@@ -517,6 +517,34 @@ async fn spawn_agent_fork_context_rejects_agent_type_override() {
 }
 
 #[tokio::test]
+async fn spawn_agent_requests_subagent_capacity_for_the_session() {
+    let (mut session, mut turn) = make_session_and_context().await;
+    let manager = thread_manager();
+    let root = manager
+        .start_thread(StartThreadOptions::new((*turn.config).clone()))
+        .await
+        .unwrap();
+    bind_session_to_thread(&mut session, &root.thread);
+    turn.multi_agent_version = codex_protocol::protocol::MultiAgentVersion::V2;
+    let runtime = session.services.local_agent_runtime.clone();
+    SpawnAgentHandlerV2::default()
+        .handle(invocation(
+            Arc::new(session),
+            Arc::new(turn),
+            "spawn_agent",
+            function_payload(json!({
+                "message": "inspect this repo",
+                "task_name": "first",
+                "requested_subagents": 20,
+                "fork_turns": "none"
+            })),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(runtime.subagent_limit_override(), Some(20));
+}
+
+#[tokio::test]
 async fn multi_agent_v2_spawn_fork_turns_all_applies_agent_type_override() {
     let (mut session, mut turn) = make_session_and_context().await;
     let role_name = install_role_with_model_override(&mut turn).await;
