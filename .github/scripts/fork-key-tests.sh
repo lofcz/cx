@@ -55,7 +55,7 @@ just rust_min_stack="$MIN_STACK" test --cargo-profile "$CARGO_PROFILE" -p codex-
 just rust_min_stack="$MIN_STACK" test \
   --cargo-profile "$CARGO_PROFILE" \
   -p codex-cli --bin codex \
-  -E 'test(update::tests) | test(update_tests) | test(daemon_update_tests) | test(doctor::updates) | test(workflow_cmd::tests)'
+  -E 'test(update::tests) | test(update_tests) | test(daemon_update_tests) | test(doctor::updates) | test(workflow_cmd::tests) | test(profiles::tests)'
 
 just rust_min_stack="$MIN_STACK" test \
   --cargo-profile "$CARGO_PROFILE" \

@@ -58,6 +58,22 @@ cx --account work --export-auth | ssh worker cx --account work --import-auth
 
 In `auto` mode, each new local session or job selects the available account with the most remaining quota across its limiting windows. Account quota checks can be reused for 30 seconds. A running job keeps its account, including during retries and reset claims. The local usage footer and reset confirmation identify the selected profile. All profiles share one `CODEX_HOME`: configuration, sessions, history and resume/fork work the same whichever account runs them, so `auto` can resume a session started on another account. Only each profile's login and quota cache live apart under `CODEX_HOME/cx-accounts/profile-NAME`; `default` uses the login in `CODEX_HOME` itself. Commands that never call the model (`mcp`, `doctor`, `archive`, …) skip the quota check in `auto` and run as `default`.
 
+## Profiles
+
+A profile is a `CODEX_HOME/NAME.config.toml` file that `cx --profile NAME` (or `-p NAME`) layers over `config.toml`. Run `cx profiles` in a terminal to browse, create, copy, edit, rename and delete profiles interactively. Every action also works from scripts:
+
+```sh
+cx profiles list --json
+cx profiles show fast
+cx profiles create fast --from base --model vendor/model --effort low
+cx profiles edit fast --set model_providers.example.stream_idle_timeout_ms=600000 --unset model_context_window
+cx profiles edit fast --rename faster
+cx profiles edit faster --editor
+cx profiles delete faster --yes
+```
+
+`create` and `edit` prompt for the common settings when a terminal gets no options. Outside a terminal they never prompt, and `delete` requires `--yes`. A change that cx could not load is rejected before anything is saved. Comments and layout survive edits, except in `show`, which prints a normalized copy with secret values redacted. A warning appears when the provider is undefined or the selected model has no entry in the profile's model catalog.
+
 ## Local launcher
 
 `scripts/install/cx-local.sh` launches the separately installed local package.
