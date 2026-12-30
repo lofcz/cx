@@ -69,6 +69,7 @@ mod mcp_login;
 mod migrate_nfs_db;
 mod migrate_rollouts;
 mod plugin_cmd;
+mod profiles;
 mod queue_cmd;
 mod remote_control_cmd;
 #[cfg(target_os = "windows")]
@@ -161,6 +162,10 @@ enum Subcommand {
 
     /// List account quotas and choose the account for new sessions.
     Accounts(accounts::Accounts),
+
+    /// List, show, create, edit, rename and delete the profiles used with --profile.
+    #[clap(visible_alias = "profile")]
+    Profiles(profiles::Profiles),
 
     /// Manage login.
     Login(LoginCommand),
@@ -1218,6 +1223,14 @@ async fn dispatch_cli(
     let open_agents_overview = matches!(&subcommand, Some(Subcommand::Agents(_)));
     match subcommand {
         Some(Subcommand::Accounts(_)) => unreachable!("handled before runtime startup"),
+        Some(Subcommand::Profiles(profiles)) => {
+            reject_remote_mode_for_subcommand(
+                root_remote.as_deref(),
+                root_remote_auth_token_env.as_deref(),
+                "profiles",
+            )?;
+            profiles::run(profiles)?;
+        }
         None | Some(Subcommand::Agents(_)) => {
             prepend_config_flags(
                 &mut interactive.config_overrides,
@@ -2549,6 +2562,7 @@ fn unsupported_subcommand_name_for_strict_config(
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         Some(Subcommand::App(_)) => Some("app"),
         Some(Subcommand::Accounts(_)) => Some("accounts"),
+        Some(Subcommand::Profiles(_)) => Some("profiles"),
         Some(Subcommand::Login(_)) => Some("login"),
         Some(Subcommand::GitCredential(_)) => Some("git-credential"),
         Some(Subcommand::Logout(_)) => Some("logout"),

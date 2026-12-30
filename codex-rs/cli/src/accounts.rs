@@ -253,8 +253,10 @@ pub(super) async fn dispatch(
         !transfer || command.is_none(),
         "Use auth transfer flags without a subcommand"
     );
-    // The standalone package is shared by every account.
-    if matches!(command, Some(Subcommand::Update)) && !options.account_status_json {
+    // The standalone package and configuration profiles are shared by every account.
+    if matches!(command, Some(Subcommand::Update | Subcommand::Profiles(_)))
+        && !options.account_status_json
+    {
         return Ok(false);
     }
     if let Some(Subcommand::Accounts(accounts)) = command {
